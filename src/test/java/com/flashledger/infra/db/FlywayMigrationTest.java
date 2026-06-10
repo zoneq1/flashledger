@@ -1,0 +1,126 @@
+package com.flashledger.infra.db;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 用真实 MySQL 8 容器验证 Flyway V1 建表结果。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Testcontainers
+class FlywayMigrationTest {
+
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
+            .withDatabaseName("flashledger")
+            .withUsername("test")
+            .withPassword("test")
+            .withUrlParam("allowPublicKeyRetrieval", "true");
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Test
+    void createsSevenTablesAndFlywayHistory() {
+        List<String> tables = jdbc.queryForList("SHOW TABLES", String.class);
+
+        assertThat(tables).contains(
+                "tb_user",
+                "tb_shop",
+                "tb_voucher",
+                "tb_seckill_voucher",
+                "tb_voucher_order",
+                "tb_refund_order",
+                "tb_local_message",
+                "flyway_schema_history");
+        assertThat(tables).hasSize(8);
+
+        Integer migrations = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
+        assertThat(migrations).isEqualTo(1);
+    }
+
+    @Test
+    void hasRequiredColumns() {
+        assertThat(columns("tb_voucher")).contains("begin_time", "end_time");
+        assertThat(columns("tb_voucher_order"))
+                .contains("amount", "verify_code", "request_id", "status");
+        assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
+    }
+
+    @Test
+    void hasRequiredIndexes() {
+        assertThat(indexes("tb_user")).contains("uk_phone");
+        assertThat(indexes("tb_shop")).contains("idx_type_id");
+        assertThat(indexes("tb_voucher")).contains("idx_shop_status", "idx_end_time");
+        assertThat(indexes("tb_seckill_voucher")).contains("idx_end_time");
+        assertThat(indexes("tb_voucher_order")).contains(
+                "uk_request_id",
+                "uk_user_voucher",
+                "uk_verify_code",
+                "idx_status_create",
+                "idx_voucher_status",
+                "idx_use_time");
+        assertThat(indexes("tb_refund_order")).contains("uk_order", "idx_status_retry");
+        assertThat(indexes("tb_local_message")).contains("uk_biz", "idx_poll");
+    }
+
+    @Test
+    void usesInnoDbAndExpectedCollation() {
+        List<String> engines = jdbc.queryForList(
+                "SELECT engine FROM information_schema.tables "
+                        + "WHERE table_schema = DATABASE() AND table_name LIKE 'tb_%'",
+                String.class);
+        List<String> collations = jdbc.queryForList(
+                "SELECT table_collation FROM information_schema.tables "
+                        + "WHERE table_schema = DATABASE() AND table_name LIKE 'tb_%'",
+                String.class);
+
+        assertThat(engines).hasSize(7).containsOnly("InnoDB");
+        assertThat(collations).hasSize(7).containsOnly("utf8mb4_0900_ai_ci");
+    }
+
+    @Test
+    void hasNoPhysicalForeignKeys() {
+        Integer foreignKeys = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.referential_constraints "
+                        + "WHERE constraint_schema = DATABASE()",
+                Integer.class);
+
+        assertThat(foreignKeys).isZero();
+    }
+
+    private List<String> columns(String table) {
+        return jdbc.queryForList(
+                "SELECT column_name FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = ?",
+                String.class,
+                table);
+    }
+
+    private List<String> indexes(String table) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT index_name FROM information_schema.statistics "
+                        + "WHERE table_schema = DATABASE() AND table_name = ?",
+                String.class,
+                table);
+    }
+}

@@ -1,0 +1,75 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: flashledger
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - flashledger-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  namesrv:
+    image: apache/rocketmq:5.3.1
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
+      # 镜像未把 bin 目录放进 PATH，这里补上，健康检查与 exec 才能直接调用 mqadmin
+      PATH: "/home/rocketmq/rocketmq-5.3.1/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ports:
+      - "9876:9876"
+    healthcheck:
+      test: ["CMD-SHELL", "mqadmin clusterList -n 127.0.0.1:9876"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  broker:
+    image: apache/rocketmq:5.3.1
+    command: sh mqbroker -c /home/rocketmq/broker.conf
+    depends_on:
+      namesrv:
+        condition: service_healthy
+    environment:
+      JAVA_OPT_EXT: "-Xms1g -Xmx1g -Xmn512m"
+      # 同上，broker 的 mqadmin 健康检查也依赖这个 PATH
+      PATH: "/home/rocketmq/rocketmq-5.3.1/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ports:
+      - "10909:10909"
+      - "10911:10911"
+      - "10912:10912"
+    volumes:
+      - ./broker.conf:/home/rocketmq/broker.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mqadmin clusterList -n namesrv:9876"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  flashledger-mysql:
+    name: flashledger-mysql

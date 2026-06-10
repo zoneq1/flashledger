@@ -10,6 +10,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理：业务异常、参数校验异常、兜底异常统一转为 {@link Result}。
@@ -36,6 +37,13 @@ public class GlobalExceptionHandler {
         log.warn("参数校验失败 msg={}", msg);
         return ResponseEntity.status(ResultCode.PARAM_INVALID.getHttpStatus())
                 .body(Result.fail(ResultCode.PARAM_INVALID, msg));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleNotFoundException(NoResourceFoundException e) {
+        log.warn("资源不存在 path={}", e.getResourcePath());
+        return ResponseEntity.status(ResultCode.NOT_FOUND.getHttpStatus())
+                .body(Result.fail(ResultCode.NOT_FOUND));
     }
 
     @ExceptionHandler(Exception.class)

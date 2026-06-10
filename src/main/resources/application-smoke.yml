@@ -1,0 +1,12 @@
+# 冒烟使用随机端口，避免和本机 8080 冲突
+server:
+  port: 0
+
+rocketmq:
+  name-server: 127.0.0.1:9876
+  producer:
+    group: fl-smoke-producer
+  consumer:
+    group: fl-smoke-consumer
+  topic: fl-order-topic
+  tag: SMOKE

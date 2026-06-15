@@ -48,7 +48,17 @@ if (-not $brokerReady) {
 Write-Host "==> 创建/更新 fl-order-topic"
 & docker compose -f $composeFile exec -T broker sh -c "mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t fl-order-topic -r 4 -w 4"
 if ($LASTEXITCODE -ne 0) {
-    throw "updateTopic 失败"
+    throw "updateTopic fl-order-topic 失败"
+}
+
+Write-Host "==> 创建/更新 fl-settle-topic、fl-refund-topic"
+& docker compose -f $composeFile exec -T broker sh -c "mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t fl-settle-topic -r 4 -w 4"
+if ($LASTEXITCODE -ne 0) {
+    throw "updateTopic fl-settle-topic 失败"
+}
+& docker compose -f $composeFile exec -T broker sh -c "mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t fl-refund-topic -r 2 -w 2"
+if ($LASTEXITCODE -ne 0) {
+    throw "updateTopic fl-refund-topic 失败"
 }
 
 Write-Host "==> 启动 smoke profile 应用"

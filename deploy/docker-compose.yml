@@ -37,7 +37,7 @@ services:
       # 镜像未把 bin 目录放进 PATH，这里补上，健康检查与 exec 才能直接调用 mqadmin
       PATH: "/home/rocketmq/rocketmq-5.3.1/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     ports:
-      - "9876:9876"
+      - "127.0.0.1:9876:9876"
     healthcheck:
       test: ["CMD-SHELL", "mqadmin clusterList -n 127.0.0.1:9876"]
       interval: 10s
@@ -48,6 +48,8 @@ services:
 
   broker:
     image: apache/rocketmq:5.3.1
+    # 命名卷由 Docker 以 root 创建，镜像默认 rocketmq 用户无写权限；W1 本地演示用 root，W2 接 ACL 时再收紧
+    user: root
     command: sh mqbroker -c /home/rocketmq/broker.conf
     depends_on:
       namesrv:
@@ -57,11 +59,12 @@ services:
       # 同上，broker 的 mqadmin 健康检查也依赖这个 PATH
       PATH: "/home/rocketmq/rocketmq-5.3.1/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     ports:
-      - "10909:10909"
-      - "10911:10911"
-      - "10912:10912"
+      - "127.0.0.1:10909:10909"
+      - "127.0.0.1:10911:10911"
+      - "127.0.0.1:10912:10912"
     volumes:
       - ./broker.conf:/home/rocketmq/broker.conf:ro
+      - flashledger-broker-store:/home/rocketmq/store
     healthcheck:
       test: ["CMD-SHELL", "mqadmin clusterList -n namesrv:9876"]
       interval: 10s
@@ -73,3 +76,5 @@ services:
 volumes:
   flashledger-mysql:
     name: flashledger-mysql
+  flashledger-broker-store:
+    name: flashledger-broker-store

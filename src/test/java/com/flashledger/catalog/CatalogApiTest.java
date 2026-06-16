@@ -1,0 +1,143 @@
+package com.flashledger.catalog;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * W2-A 接口集成测试：真实 MySQL + Redis 容器，覆盖登录、鉴权、店铺/券读取、缓存与 404。
+ */
+@Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class CatalogApiTest {
+
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))
+            .withDatabaseName("flashledger")
+            .withUsername("test")
+            .withPassword("test");
+
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void registerProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> MYSQL.getJdbcUrl()
+                + "?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
+                + "&allowPublicKeyRetrieval=true&useSSL=false");
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @Autowired
+    private TestRestTemplate rest;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Test
+    void loginThenReadShopsAndVouchers() {
+        String token = login();
+
+        JsonNode shops = get("/api/v1/shop/list", token);
+        assertEquals(2, shops.path("data").size());
+        assertEquals("西溪湿地·摇橹船", shops.path("data").get(0).path("name").asText());
+
+        JsonNode vouchers = get("/api/v1/voucher/list?shopId=1", token);
+        assertEquals(2, vouchers.path("data").size());
+
+        JsonNode detail = get("/api/v1/voucher/1", token);
+        assertEquals("西溪湿地摇橹船双人票", detail.path("data").path("title").asText());
+        assertEquals(37, detail.path("data").path("stock").asInt());
+        assertEquals(200, detail.path("data").path("total").asInt());
+        assertEquals(163, detail.path("data").path("sold").asInt());
+
+        assertTrue(redis.hasKey("cache:voucher:1"), "券详情应写入 Redis 缓存");
+        JsonNode cached = get("/api/v1/voucher/1", token);
+        assertEquals("西溪湿地摇橹船双人票", cached.path("data").path("title").asText());
+
+        ResponseEntity<JsonNode> missing = exchange("/api/v1/voucher/999", token);
+        assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
+        assertEquals(40400, missing.getBody().path("code").asInt());
+    }
+
+    @Test
+    void firstLoginCreatesUser() {
+        String token = login("13900000001");
+        JsonNode shops = get("/api/v1/shop/list", token);
+        assertEquals(2, shops.path("data").size());
+    }
+
+    @Test
+    void protectedApiWithoutTokenReturns401() {
+        ResponseEntity<JsonNode> response = rest.getForEntity("/api/v1/shop/list", JsonNode.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+        assertEquals(40100, response.getBody().path("code").asInt());
+    }
+
+    @Test
+    void missingShopIdReturns400() {
+        String token = login();
+        ResponseEntity<JsonNode> response = exchange("/api/v1/voucher/list", token);
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals(40001, response.getBody().path("code").asInt());
+    }
+
+    private String login() {
+        return login("13800000000");
+    }
+
+    private String login(String phone) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<Map<String, String>> request = new HttpEntity<>(
+                Map.of("phone", phone, "code", "123456"), headers);
+        ResponseEntity<JsonNode> response = rest.postForEntity(
+                "/api/v1/auth/login", request, JsonNode.class);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        String token = response.getBody().path("data").path("token").asText();
+        assertNotNull(token);
+        assertFalse(token.isBlank());
+        return token;
+    }
+
+    private JsonNode get(String path, String token) {
+        ResponseEntity<JsonNode> response = exchange(path, token);
+        assertEquals(HttpStatus.OK, response.getStatusCode(), path);
+        return response.getBody();
+    }
+
+    private ResponseEntity<JsonNode> exchange(String path, String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+    }
+}

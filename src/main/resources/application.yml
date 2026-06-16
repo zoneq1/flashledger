@@ -8,6 +8,24 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      timeout: 3s
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+flashledger:
+  auth:
+    # 登录 token 在 Redis 中的滑动有效期
+    token-ttl-minutes: 30
+    # W2-A 演示期固定验证码，后续接短信通道时替换
+    login-code: "123456"
 
 server:
   port: 8080

@@ -15,7 +15,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 用真实 MySQL 8 容器验证 Flyway V1 建表结果。
+ * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Testcontainers
@@ -55,7 +55,8 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        assertThat(migrations).isEqualTo(1);
+        // V1 建表 + V2 演示数据
+        assertThat(migrations).isEqualTo(2);
     }
 
     @Test

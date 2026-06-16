@@ -6,10 +6,13 @@ import com.flashledger.common.ResultCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -44,6 +47,17 @@ public class GlobalExceptionHandler {
         log.warn("资源不存在 path={}", e.getResourcePath());
         return ResponseEntity.status(ResultCode.NOT_FOUND.getHttpStatus())
                 .body(Result.fail(ResultCode.NOT_FOUND));
+    }
+
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<Result<Void>> handleBadRequest(Exception e) {
+        log.warn("请求参数不合法: {}", e.getMessage());
+        return ResponseEntity.status(ResultCode.PARAM_INVALID.getHttpStatus())
+                .body(Result.fail(ResultCode.PARAM_INVALID));
     }
 
     @ExceptionHandler(Exception.class)

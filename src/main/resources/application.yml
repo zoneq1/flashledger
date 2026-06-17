@@ -26,6 +26,20 @@ flashledger:
     token-ttl-minutes: 30
     # W2-A 演示期固定验证码，后续接短信通道时替换
     login-code: "123456"
+  rocketmq:
+    name-server: 127.0.0.1:9876
+    order-topic: fl-order-topic
+    order-tag: ORDER
+    producer-group: fl-order-producer
+    consumer-group: fl-order-consumer
+  seckill:
+    batch:
+      # 单次 flush 最多落库的行数
+      max-rows: 200
+      # 批量落库间隔，毫秒
+      flush-interval-ms: 20
+      # 消费线程到落库线程之间的缓冲队列
+      queue-capacity: 4096
 
 server:
   port: 8080

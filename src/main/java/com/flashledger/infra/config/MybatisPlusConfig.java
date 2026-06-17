@@ -10,7 +10,8 @@ import org.springframework.context.annotation.Configuration;
 @MapperScan({
         "com.flashledger.user.mapper",
         "com.flashledger.shop.mapper",
-        "com.flashledger.voucher.mapper"
+        "com.flashledger.voucher.mapper",
+        "com.flashledger.order.mapper"
 })
 public class MybatisPlusConfig {
 }

@@ -1,9 +1,12 @@
 package com.flashledger.infra.db;
 
+import com.flashledger.infra.mq.OrderProducer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
@@ -17,9 +20,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据。
  */
+@ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Testcontainers
 class FlywayMigrationTest {
+
+    @MockBean
+    private OrderProducer orderProducer;
 
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")

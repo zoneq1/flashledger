@@ -1,9 +1,12 @@
 package com.flashledger.seckill;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashledger.infra.mq.OrderProducer;
 import com.flashledger.order.dto.OrderMessage;
-import com.flashledger.order.service.OrderBatchWriter;
+import com.flashledger.order.listener.OrderConsumer;
+import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
+import org.apache.rocketmq.common.message.MessageExt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,6 +33,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,7 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * W2-B 秒杀主链路集成测试：真实 MySQL + Redis，MQ 生产者用 mock。
+ * W2 秒杀主链路集成测试：真实 MySQL + Redis，MQ 生产者用 mock，消费端同步落库。
  */
 @Testcontainers
 @ActiveProfiles("test")
@@ -85,7 +89,9 @@ class SeckillFlowTest {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private OrderBatchWriter batchWriter;
+    private OrderConsumer orderConsumer;
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @BeforeEach
     void prepare() {
@@ -98,7 +104,8 @@ class SeckillFlowTest {
                         + "stock = 37, init_stock = 200, sold = 163 WHERE voucher_id = 1",
                 now.minusHours(1), now.plusHours(2));
 
-        redis.delete(List.of("seckill:stock:1", "seckill:order:1", "seckill:pend:1"));
+        redis.delete(List.of("seckill:stock:1", "seckill:order:1",
+                "seckill:pend:1", "seckill:retry:1"));
         Set<String> metas = redis.keys("seckill:order:meta:*");
         if (metas != null && !metas.isEmpty()) {
             redis.delete(metas);
@@ -112,7 +119,7 @@ class SeckillFlowTest {
     }
 
     @Test
-    void seckillFlow() throws InterruptedException {
+    void seckillFlow() throws Exception {
         String token1 = login("13900000001");
         String token2 = login("13900000002");
 
@@ -149,9 +156,7 @@ class SeckillFlowTest {
         verify(orderProducer, times(2)).send(captor.capture());
         List<OrderMessage> messages = captor.getAllValues();
 
-        batchWriter.submit(messages.get(0));
-        batchWriter.submit(messages.get(1));
-        batchWriter.flush();
+        assertEquals(ConsumeConcurrentlyStatus.CONSUME_SUCCESS, consume(messages));
 
         assertEquals(2, countOrders());
         assertEquals(35, stock());
@@ -164,21 +169,48 @@ class SeckillFlowTest {
         assertEquals("PENDING", stored.path("data").path("status").asText());
 
         // 重复消息不重复落单、不重复扣库存
-        batchWriter.submit(messages.get(0));
-        batchWriter.flush();
+        assertEquals(ConsumeConcurrentlyStatus.CONSUME_SUCCESS,
+                consume(List.of(messages.get(0))));
         assertEquals(2, countOrders());
         assertEquals(35, stock());
 
+        // DB 库存不足：Redis 预扣成功但落库失败，消费者 ACK 并补偿 Redis
+        jdbc.update("UPDATE tb_seckill_voucher SET stock = 0 WHERE voucher_id = 1");
+        redis.opsForValue().set("seckill:stock:1", "1");
+        String token3 = login("13900000003");
+        JsonNode third = seckill(token3, 1);
+        assertEquals(0, third.path("code").asInt());
+        ArgumentCaptor<OrderMessage> thirdCaptor = ArgumentCaptor.forClass(OrderMessage.class);
+        verify(orderProducer, times(3)).send(thirdCaptor.capture());
+        assertEquals(ConsumeConcurrentlyStatus.CONSUME_SUCCESS,
+                consume(List.of(thirdCaptor.getAllValues().get(2))));
+        assertEquals(2, countOrders());
+        assertEquals(1, stock());
+        assertEquals(165, sold());
+        assertEquals(0L, redis.opsForZSet().zCard("seckill:pend:1"));
+        assertEquals(2L, redis.opsForHash().size("seckill:order:1"));
+
         // Redis 库存清零后，新用户被拦截
         redis.opsForValue().set("seckill:stock:1", "0");
-        String token3 = login("13900000003");
-        ResponseEntity<JsonNode> soldOut = postSeckill(token3, 1);
+        String token4 = login("13900000004");
+        ResponseEntity<JsonNode> soldOut = postSeckill(token4, 1);
         assertEquals(HttpStatus.CONFLICT, soldOut.getStatusCode());
         assertEquals(40902, soldOut.getBody().path("code").asInt());
 
         ResponseEntity<JsonNode> missing = exchangeOrder(token1, "999999999999999999");
         assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
         assertEquals(40400, missing.getBody().path("code").asInt());
+    }
+
+    private ConsumeConcurrentlyStatus consume(List<OrderMessage> messages) throws Exception {
+        List<MessageExt> extensions = new ArrayList<>(messages.size());
+        for (OrderMessage message : messages) {
+            MessageExt extension = new MessageExt();
+            extension.setMsgId("test-" + message.orderId());
+            extension.setBody(objectMapper.writeValueAsBytes(message));
+            extensions.add(extension);
+        }
+        return orderConsumer.consumeMessage(extensions, null);
     }
 
     private String login(String phone) {

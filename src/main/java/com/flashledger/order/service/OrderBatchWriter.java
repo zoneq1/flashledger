@@ -2,13 +2,13 @@ package com.flashledger.order.service;
 
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.dto.OrderMessage;
+import com.flashledger.order.exception.TransientOrderException;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,12 +20,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 下单消息批量落库：队列缓冲 + 定时 flush，按实际插入行数扣减库存。
+ * 下单消息同步批量落库：按 voucherId 分组，用实际插入行数扣减库存。
+ * <p>瞬时故障抛 {@link TransientOrderException}，由消费者返回 Broker 重投；
+ * DB 库存不足按 §6.2.2 补偿后返回成功，不重投。</p>
  */
 @Component
 public class OrderBatchWriter {
@@ -36,39 +37,25 @@ public class OrderBatchWriter {
     private final SeckillVoucherMapper seckillVoucherMapper;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
-    private final BlockingQueue<OrderMessage> queue;
-    private final int maxRows;
 
     public OrderBatchWriter(VoucherOrderMapper orderMapper,
                             SeckillVoucherMapper seckillVoucherMapper,
                             StringRedisTemplate redis,
-                            PlatformTransactionManager transactionManager,
-                            @Value("${flashledger.seckill.batch.queue-capacity:4096}") int queueCapacity,
-                            @Value("${flashledger.seckill.batch.max-rows:200}") int maxRows) {
+                            PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.redis = redis;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.queue = new ArrayBlockingQueue<>(queueCapacity);
-        this.maxRows = maxRows;
     }
 
     /**
-     * 消费线程入队；队列满时阻塞，形成背压。
+     * 同步落库一批消息；调用线程会等待事务结果。
      */
-    public void submit(OrderMessage message) throws InterruptedException {
-        queue.put(message);
-    }
-
-    @Scheduled(fixedDelayString = "${flashledger.seckill.batch.flush-interval-ms:20}")
-    public void flush() {
-        List<OrderMessage> batch = new ArrayList<>(maxRows);
-        queue.drainTo(batch, maxRows);
-        if (batch.isEmpty()) {
+    public void writeBatch(List<OrderMessage> messages) {
+        if (messages == null || messages.isEmpty()) {
             return;
         }
-
-        Map<Long, List<OrderMessage>> byVoucher = batch.stream()
+        Map<Long, List<OrderMessage>> byVoucher = messages.stream()
                 .collect(Collectors.groupingBy(
                         OrderMessage::voucherId,
                         LinkedHashMap::new,
@@ -82,27 +69,32 @@ public class OrderBatchWriter {
             unique.putIfAbsent(message.orderId(), message);
         }
         List<OrderMessage> rows = new ArrayList<>(unique.values());
-        int[] insertedRows = {0};
 
         try {
-            transactionTemplate.executeWithoutResult(status -> {
+            Integer inserted = transactionTemplate.execute(status -> {
                 List<VoucherOrder> orders = rows.stream().map(this::toEntity).toList();
-                int inserted = orderMapper.insertIgnoreBatch(orders);
-                insertedRows[0] = inserted;
-                if (inserted > 0) {
-                    int updated = seckillVoucherMapper.decreaseStock(voucherId, inserted);
+                int n = orderMapper.insertIgnoreBatch(orders);
+                if (n > 0) {
+                    int updated = seckillVoucherMapper.decreaseStock(voucherId, n);
                     if (updated == 0) {
-                        // 库存不足时回滚本批；台账保留，交给 W2-C 对账补偿
-                        throw new IllegalStateException("数据库库存不足，voucherId=" + voucherId);
+                        throw new StockExhaustedException(voucherId, n);
                     }
                 }
+                return n;
             });
             clearPending(voucherId, rows);
             log.info("批量落库完成，voucherId={}，本批={}，实际插入={}",
-                    voucherId, rows.size(), insertedRows[0]);
-        } catch (Exception e) {
-            // 不 ACK 失败之外的补偿：消息已 ACK，台账留在 Redis，W2-C 补发/对账处理
-            log.error("批量落库失败，voucherId={} size={}", voucherId, rows.size(), e);
+                    voucherId, rows.size(), inserted == null ? 0 : inserted);
+        } catch (StockExhaustedException e) {
+            // DB 库存不足是业务失败，重投不会成功；补偿 Redis 后 ACK
+            compensateStockExhausted(voucherId, rows);
+            log.error("数据库库存不足，已补偿 Redis，voucherId={}，本批={}", voucherId, rows.size(), e);
+        } catch (DataAccessException e) {
+            throw new TransientOrderException(
+                    "订单落库瞬时失败，voucherId=" + voucherId + "，本批=" + rows.size(), e);
+        } catch (RuntimeException e) {
+            throw new TransientOrderException(
+                    "订单落库未归类异常，voucherId=" + voucherId + "，本批=" + rows.size(), e);
         }
     }
 
@@ -118,14 +110,62 @@ public class OrderBatchWriter {
         return order;
     }
 
+    /**
+     * 提交成功后清理在途台账；唯一索引命中（重复消息）也视为成功。
+     */
     private void clearPending(Long voucherId, List<OrderMessage> rows) {
         String key = "seckill:pend:" + voucherId;
         for (OrderMessage message : rows) {
             try {
                 redis.opsForZSet().remove(key, message.userId() + ":" + message.orderId());
             } catch (Exception e) {
+                // 台账清理失败不回滚已提交订单；残留条目由后续对账处理
                 log.warn("清理在途台账失败 orderId={}", message.orderId(), e);
             }
+        }
+    }
+
+    /**
+     * §6.2.2：DB 库存不足时退还 Redis 预扣、清台账、清参与者与重试记录。
+     */
+    private void compensateStockExhausted(Long voucherId, List<OrderMessage> rows) {
+        // 事务已回滚：已在库的是重复消息，不应退还库存；不在库的才是本次预扣失败的新单
+        List<Long> orderIds = rows.stream().map(OrderMessage::orderId).toList();
+        Set<Long> existing = orderMapper.selectBatchIds(orderIds).stream()
+                .map(VoucherOrder::getId)
+                .collect(Collectors.toSet());
+        for (OrderMessage message : rows) {
+            if (existing.contains(message.orderId())) {
+                clearPending(voucherId, List.of(message));
+            } else {
+                compensateOne(voucherId, message);
+            }
+        }
+    }
+
+    private void compensateOne(Long voucherId, OrderMessage message) {
+        String stockKey = "seckill:stock:" + voucherId;
+        String pendingKey = "seckill:pend:" + voucherId;
+        String orderKey = "seckill:order:" + voucherId;
+        String retryKey = "seckill:retry:" + voucherId;
+        try {
+            redis.opsForValue().increment(stockKey);
+            redis.opsForZSet().remove(pendingKey, message.userId() + ":" + message.orderId());
+            redis.opsForHash().delete(orderKey, String.valueOf(message.userId()));
+            redis.opsForHash().delete(retryKey, String.valueOf(message.userId()));
+        } catch (Exception e) {
+            log.error("补偿 Redis 失败，voucherId={}，orderId={}",
+                    voucherId, message.orderId(), e);
+        }
+    }
+
+    /**
+     * 事务内用于识别 DB 库存不足，触发回滚。
+     */
+    private static final class StockExhaustedException extends RuntimeException {
+
+        private StockExhaustedException(Long voucherId, int n) {
+            super("数据库库存不足，voucherId=" + voucherId + "，需要扣减=" + n);
         }
     }
 }

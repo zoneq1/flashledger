@@ -39,6 +39,18 @@ flashledger:
   seckill:
     # 订单消费线程数
     consumer-threads: 20
+    # 发送失败补发任务
+    pend-retry:
+      # 扫描间隔
+      interval-ms: 5000
+      # 只处理预扣超过该时长的台账，给正常消费留出时间
+      stale-ms: 5000
+      # 单券单轮最多处理条数
+      limit: 500
+      # 最多补发次数，超过后转人工对账
+      max-send-retry: 3
+      # 退避基数：5s、10s、20s
+      backoff-base-ms: 5000
 
 server:
   port: 8080

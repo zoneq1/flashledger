@@ -11,12 +11,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 下单 MQ 配置：生产者、消费者；消费为同步批量落库，失败由 Broker 重投。
  * <p>测试与 W1 冒烟 profile 不启动真实 Broker 连接。</p>
  */
 @Configuration
+@EnableScheduling
 @Profile("!test & !smoke")
 public class MqOrderConfig {
 

@@ -101,7 +101,7 @@ public class SeckillService {
             sent = orderProducer.send(new OrderMessage(
                     orderId, userId, voucherId, activity.payValue(), createdAt));
         } catch (Exception e) {
-            // 发送失败不回滚 Redis 预扣：台账保留，交给后续 W2-C 补发任务
+            // 发送失败不回滚 Redis 预扣：台账保留，由 PendRetryJob 补发
             log.error("下单消息发送异常 orderId={} voucherId={}", orderId, voucherId, e);
         }
         if (!sent) {

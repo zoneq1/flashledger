@@ -32,6 +32,10 @@ flashledger:
     order-tag: ORDER
     producer-group: fl-order-producer
     consumer-group: fl-order-consumer
+    # 消费失败达到上限后 Broker 生成的死信 topic
+    dlq-topic: "%DLQ%fl-order-consumer"
+    # 死信重放器使用的 pull 消费组
+    dlq-consumer-group: fl-dlq-replayer
     # 单次回调最多拉取的消息数，也是批量落库的行数上限
     consume-batch-size: 32
     # 消费失败的最大重投次数，超过后进入 %DLQ%

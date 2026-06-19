@@ -17,6 +17,7 @@ public class User {
     private String phone;
     private String password;
     private String nickName;
+    private Integer role;
     private String icon;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
@@ -51,6 +52,14 @@ public class User {
 
     public void setNickName(String nickName) {
         this.nickName = nickName;
+    }
+
+    public Integer getRole() {
+        return role;
+    }
+
+    public void setRole(Integer role) {
+        this.role = role;
     }
 
     public String getIcon() {

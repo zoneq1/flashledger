@@ -18,7 +18,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据。
+ * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据 + V3/V4 管理员角色。
  */
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -62,8 +62,8 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1 建表 + V2 演示数据
-        assertThat(migrations).isEqualTo(2);
+        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员
+        assertThat(migrations).isEqualTo(4);
     }
 
     @Test
@@ -72,6 +72,13 @@ class FlywayMigrationTest {
         assertThat(columns("tb_voucher_order"))
                 .contains("amount", "verify_code", "request_id", "status");
         assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
+        assertThat(columns("tb_user")).contains("role");
+        Integer adminRole = jdbc.queryForObject(
+                "SELECT role FROM tb_user WHERE phone = '13900000000'", Integer.class);
+        assertThat(adminRole).isEqualTo(1);
+        Integer adminCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tb_user WHERE role = 1", Integer.class);
+        assertThat(adminCount).isEqualTo(1);
     }
 
     @Test

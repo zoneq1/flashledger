@@ -68,6 +68,7 @@ public class AuthService {
         user.setPassword("");
         user.setIcon("");
         user.setNickName("用户" + phone.substring(phone.length() - 4));
+        user.setRole(0);
         try {
             userMapper.insert(user);
             return user;

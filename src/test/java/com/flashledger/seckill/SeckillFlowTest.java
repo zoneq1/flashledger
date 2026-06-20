@@ -3,6 +3,7 @@ package com.flashledger.seckill;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashledger.infra.mq.OrderProducer;
+import com.flashledger.infra.mq.TimeoutProducer;
 import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.listener.OrderConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
@@ -81,6 +82,8 @@ class SeckillFlowTest {
 
     @MockBean
     private OrderProducer orderProducer;
+    @MockBean
+    private TimeoutProducer timeoutProducer;
 
     @Autowired
     private TestRestTemplate rest;

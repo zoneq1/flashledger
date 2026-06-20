@@ -5,7 +5,10 @@ import com.flashledger.order.domain.VoucherOrder;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -22,4 +25,20 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
             + "</foreach>"
             + "</script>")
     int insertIgnoreBatch(@Param("list") List<VoucherOrder> list);
+
+    /**
+     * 仅把未支付订单改为已取消；已支付/已核销/退款中不命中。
+     */
+    @Update("UPDATE tb_voucher_order SET status = 4, cancel_time = #{cancelTime} "
+            + "WHERE id = #{orderId} AND status = 1")
+    int cancelIfUnpaid(@Param("orderId") Long orderId,
+                       @Param("cancelTime") LocalDateTime cancelTime);
+
+    /**
+     * 扫描超时未支付订单，走 idx_status_create。
+     */
+    @Select("SELECT id FROM tb_voucher_order WHERE status = 1 AND create_time < #{before} "
+            + "ORDER BY create_time LIMIT #{limit}")
+    List<Long> selectTimeoutIds(@Param("before") LocalDateTime before,
+                                @Param("limit") int limit);
 }

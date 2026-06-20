@@ -1,6 +1,7 @@
 package com.flashledger.seckill;
 
 import com.flashledger.infra.mq.OrderProducer;
+import com.flashledger.infra.mq.TimeoutProducer;
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.mapper.VoucherOrderMapper;
@@ -78,6 +79,8 @@ class PendRetryJobTest {
 
     @MockBean
     private OrderProducer orderProducer;
+    @MockBean
+    private TimeoutProducer timeoutProducer;
 
     @Autowired
     private PendRetryJob pendRetryJob;

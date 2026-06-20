@@ -1,6 +1,7 @@
 package com.flashledger.infra.db;
 
 import com.flashledger.infra.mq.OrderProducer;
+import com.flashledger.infra.mq.TimeoutProducer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +28,8 @@ class FlywayMigrationTest {
 
     @MockBean
     private OrderProducer orderProducer;
+    @MockBean
+    private TimeoutProducer timeoutProducer;
 
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
@@ -62,15 +65,15 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员
-        assertThat(migrations).isEqualTo(4);
+        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员 + V5 取消时间
+        assertThat(migrations).isEqualTo(5);
     }
 
     @Test
     void hasRequiredColumns() {
         assertThat(columns("tb_voucher")).contains("begin_time", "end_time");
         assertThat(columns("tb_voucher_order"))
-                .contains("amount", "verify_code", "request_id", "status");
+                .contains("amount", "verify_code", "request_id", "status", "cancel_time");
         assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
         assertThat(columns("tb_user")).contains("role");
         Integer adminRole = jdbc.queryForObject(

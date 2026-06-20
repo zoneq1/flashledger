@@ -24,6 +24,13 @@ public interface SeckillVoucherMapper extends BaseMapper<SeckillVoucher> {
     int decreaseStock(@Param("voucherId") Long voucherId, @Param("n") int n);
 
     /**
+     * 超时取消回补库存：库存 +1、占用数 -1。
+     */
+    @Update("UPDATE tb_seckill_voucher SET stock = stock + 1, sold = sold - 1 "
+            + "WHERE voucher_id = #{voucherId} AND sold > 0")
+    int restoreStock(@Param("voucherId") Long voucherId);
+
+    /**
      * 查询仍可能留在途台账的券：结束时间在 since 之后。
      * 在途台账 TTL 为活动结束 + 1 天，因此 since 取当前时间前 1 天即可覆盖。
      */

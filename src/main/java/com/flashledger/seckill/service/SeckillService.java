@@ -3,8 +3,12 @@ package com.flashledger.seckill.service;
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
 import com.flashledger.infra.mq.OrderProducer;
+import com.flashledger.infra.mq.TimeoutProducer;
 import com.flashledger.infra.redis.RedisIdWorker;
+import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.dto.OrderMessage;
+import com.flashledger.order.dto.TimeoutMessage;
+import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.seckill.dto.SeckillResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,15 +41,21 @@ public class SeckillService {
     private final RedisIdWorker idWorker;
     private final StringRedisTemplate redis;
     private final OrderProducer orderProducer;
+    private final TimeoutProducer timeoutProducer;
+    private final VoucherOrderMapper orderMapper;
 
     public SeckillService(SeckillActivityCache activityCache,
                           RedisIdWorker idWorker,
                           StringRedisTemplate redis,
-                          OrderProducer orderProducer) {
+                          OrderProducer orderProducer,
+                          TimeoutProducer timeoutProducer,
+                          VoucherOrderMapper orderMapper) {
         this.activityCache = activityCache;
         this.idWorker = idWorker;
         this.redis = redis;
         this.orderProducer = orderProducer;
+        this.timeoutProducer = timeoutProducer;
+        this.orderMapper = orderMapper;
     }
 
     public SeckillResponse seckill(Long voucherId, Long userId) {
@@ -85,9 +95,10 @@ public class SeckillService {
         int code = ((Number) result.get(0)).intValue();
         String resultOrderId = asText(result.get(1));
 
-        // 重复参与：直接返回原订单，不重复扣库存、不重复投递
+        // 重复参与：返回原订单真实状态，不重复扣库存、不重复投递
         if (code == -2) {
-            return new SeckillResponse(resultOrderId, "PENDING", true);
+            VoucherOrder existing = orderMapper.selectById(parseId(resultOrderId));
+            return new SeckillResponse(resultOrderId, statusText(existing == null ? null : existing.getStatus()), true);
         }
         if (code == -1 || code == -3) {
             throw new BizException(ResultCode.STOCK_EXHAUSTED);
@@ -108,7 +119,39 @@ public class SeckillService {
             log.warn("下单消息发送失败 orderId={} voucherId={}", orderId, voucherId);
         }
 
+        // 延时取消消息失败不阻塞响应，由 TimeoutScanJob 兜底
+        try {
+            boolean timeoutSent = timeoutProducer.send(orderId);
+            if (!timeoutSent) {
+                log.warn("超时取消消息发送失败 orderId={} voucherId={}", orderId, voucherId);
+            }
+        } catch (Exception e) {
+            log.error("超时取消消息发送异常 orderId={} voucherId={}", orderId, voucherId, e);
+        }
+
         return new SeckillResponse(String.valueOf(orderId), "PENDING", false);
+    }
+
+    private long parseId(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    private String statusText(Integer status) {
+        if (status == null) {
+            return "PENDING";
+        }
+        return switch (status) {
+            case 2 -> "PAID";
+            case 3 -> "USED";
+            case 4 -> "CANCELLED";
+            case 5 -> "REFUNDING";
+            case 6 -> "REFUNDED";
+            default -> "PENDING";
+        };
     }
 
     private String asText(Object value) {

@@ -30,6 +30,9 @@ flashledger:
     name-server: 127.0.0.1:9876
     order-topic: fl-order-topic
     order-tag: ORDER
+    # 超时取消消息在下单 topic 内使用独立 tag
+    timeout-tag: TIMEOUT
+    timeout-consumer-group: fl-timeout-consumer
     producer-group: fl-order-producer
     consumer-group: fl-order-consumer
     # 消费失败达到上限后 Broker 生成的死信 topic
@@ -55,6 +58,16 @@ flashledger:
       max-send-retry: 3
       # 退避基数：5s、10s、20s
       backoff-base-ms: 5000
+  timeout:
+    # 下单后延时多久投递取消消息
+    delay-ms: 1800000
+    # 扫描间隔与首次延迟
+    scan-interval-ms: 300000
+    scan-initial-delay-ms: 60000
+    # 只取消创建时间早于 now-35min 的订单
+    scan-before-minutes: 35
+    # 单轮最多处理条数
+    scan-limit: 500
 
 server:
   port: 8080

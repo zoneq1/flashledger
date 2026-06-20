@@ -20,6 +20,7 @@ public class VoucherOrder {
     private BigDecimal amount;
     private Integer status;
     private LocalDateTime createTime;
+    private LocalDateTime cancelTime;
 
     public Long getId() {
         return id;
@@ -67,5 +68,13 @@ public class VoucherOrder {
 
     public void setCreateTime(LocalDateTime createTime) {
         this.createTime = createTime;
+    }
+
+    public LocalDateTime getCancelTime() {
+        return cancelTime;
+    }
+
+    public void setCancelTime(LocalDateTime cancelTime) {
+        this.cancelTime = cancelTime;
     }
 }

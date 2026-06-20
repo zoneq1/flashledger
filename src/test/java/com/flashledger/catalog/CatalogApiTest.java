@@ -2,6 +2,7 @@ package com.flashledger.catalog;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashledger.infra.mq.OrderProducer;
+import com.flashledger.infra.mq.TimeoutProducer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,6 +43,8 @@ class CatalogApiTest {
 
     @MockBean
     private OrderProducer orderProducer;
+    @MockBean
+    private TimeoutProducer timeoutProducer;
 
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))

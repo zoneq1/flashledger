@@ -19,7 +19,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据 + V3/V4 管理员角色。
+ * 用真实 MySQL 8 容器验证 Flyway V1 建表 + V2 演示数据 + V3/V4 管理员角色 + V6 对账快照。
  */
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -60,13 +60,14 @@ class FlywayMigrationTest {
                 "tb_voucher_order",
                 "tb_refund_order",
                 "tb_local_message",
+                "tb_reconcile_snapshot",
                 "flyway_schema_history");
-        assertThat(tables).hasSize(8);
+        assertThat(tables).hasSize(9);
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员 + V5 取消时间
-        assertThat(migrations).isEqualTo(5);
+        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员 + V5 取消时间 + V6 对账快照
+        assertThat(migrations).isEqualTo(6);
     }
 
     @Test
@@ -75,6 +76,9 @@ class FlywayMigrationTest {
         assertThat(columns("tb_voucher_order"))
                 .contains("amount", "verify_code", "request_id", "status", "cancel_time");
         assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
+        assertThat(columns("tb_reconcile_snapshot")).contains(
+                "voucher_id", "stat_time", "init_stock", "db_sold", "redis_stock",
+                "in_flight", "diff", "diff_type", "detail");
         assertThat(columns("tb_user")).contains("role");
         Integer adminRole = jdbc.queryForObject(
                 "SELECT role FROM tb_user WHERE phone = '13900000000'", Integer.class);
@@ -99,6 +103,7 @@ class FlywayMigrationTest {
                 "idx_use_time");
         assertThat(indexes("tb_refund_order")).contains("uk_order", "idx_status_retry");
         assertThat(indexes("tb_local_message")).contains("uk_biz", "idx_poll");
+        assertThat(indexes("tb_reconcile_snapshot")).contains("idx_voucher_time");
     }
 
     @Test
@@ -112,8 +117,8 @@ class FlywayMigrationTest {
                         + "WHERE table_schema = DATABASE() AND table_name LIKE 'tb_%'",
                 String.class);
 
-        assertThat(engines).hasSize(7).containsOnly("InnoDB");
-        assertThat(collations).hasSize(7).containsOnly("utf8mb4_0900_ai_ci");
+        assertThat(engines).hasSize(8).containsOnly("InnoDB");
+        assertThat(collations).hasSize(8).containsOnly("utf8mb4_0900_ai_ci");
     }
 
     @Test

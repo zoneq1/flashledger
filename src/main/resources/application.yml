@@ -68,6 +68,17 @@ flashledger:
     scan-before-minutes: 35
     # 单轮最多处理条数
     scan-limit: 500
+  reconcile:
+    # 对账扫描间隔：文档要求每 60s
+    interval-ms: 60000
+    # 启动后首次对账延迟，避开启动时的库存加载
+    initial-delay-ms: 30000
+    # 台账预扣超过该时长仍无 DB 单，才视为少单
+    stale-ms: 60000
+    # 单券对账互斥锁 TTL
+    lock-ttl-seconds: 120
+    # 快照 detail 最多条数
+    detail-limit: 100
 
 server:
   port: 8080

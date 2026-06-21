@@ -36,4 +36,24 @@ public interface SeckillVoucherMapper extends BaseMapper<SeckillVoucher> {
      */
     @Select("SELECT voucher_id FROM tb_seckill_voucher WHERE end_time > #{since}")
     List<Long> selectRetryableVoucherIds(@Param("since") LocalDateTime since);
+
+    /**
+     * 对账活动集合：秒杀券且活动未结束、券未冻结。
+     */
+    @Select("SELECT sv.voucher_id FROM tb_seckill_voucher sv "
+            + "JOIN tb_voucher v ON v.id = sv.voucher_id "
+            + "WHERE v.status = 1 AND v.type = 1 AND sv.end_time > #{now}")
+    List<Long> selectActiveVoucherIds(@Param("now") LocalDateTime now);
+
+    /**
+     * 对账补单成功后同步 DB 已售计数。
+     */
+    @Update("UPDATE tb_seckill_voucher SET sold = sold + 1 WHERE voucher_id = #{voucherId}")
+    int incrementSold(@Param("voucherId") Long voucherId);
+
+    /**
+     * 对账漂移修复时同步 DB 库存，避免 DB 比 Redis 早耗尽。
+     */
+    @Update("UPDATE tb_seckill_voucher SET stock = #{stock} WHERE voucher_id = #{voucherId}")
+    int updateStock(@Param("voucherId") Long voucherId, @Param("stock") int stock);
 }

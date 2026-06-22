@@ -2,6 +2,7 @@ package com.flashledger.reconcile.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.reconcile.domain.DiffItem;
@@ -50,6 +51,7 @@ public class ReconcileService {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final DiffClassifier diffClassifier;
+    private final OrderMetrics metrics;
 
     @Value("${flashledger.reconcile.stale-ms:60000}")
     private long staleMs;
@@ -67,7 +69,8 @@ public class ReconcileService {
                             StringRedisTemplate redis,
                             TransactionTemplate transactionTemplate,
                             ObjectMapper objectMapper,
-                            DiffClassifier diffClassifier) {
+                            DiffClassifier diffClassifier,
+                            OrderMetrics metrics) {
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.voucherMapper = voucherMapper;
         this.orderMapper = orderMapper;
@@ -76,6 +79,7 @@ public class ReconcileService {
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.diffClassifier = diffClassifier;
+        this.metrics = metrics;
     }
 
     /**
@@ -132,6 +136,7 @@ public class ReconcileService {
         ReconcileSummary summary = new ReconcileSummary(
                 scanned, consistent, repaired, drifted, frozen, lingering, inFlight, skipped, failed);
         log.info("对账完成：{}", summary);
+        metrics.reconcile(failed > 0 ? "failed" : "success");
         return summary;
     }
 
@@ -169,6 +174,10 @@ public class ReconcileService {
         }
 
         saveSnapshot(voucherId, initStock, dbSold, redisStock, inFlight, diff, type, details);
+        metrics.stockDiff(voucherId, diff);
+        if (diff != 0) {
+            metrics.stockDrift(voucherId);
+        }
 
         if (diff == 0) {
             clearFailure(voucherId);

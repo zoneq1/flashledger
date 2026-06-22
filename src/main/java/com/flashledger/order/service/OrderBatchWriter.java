@@ -1,5 +1,6 @@
 package com.flashledger.order.service;
 
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.exception.TransientOrderException;
@@ -37,15 +38,18 @@ public class OrderBatchWriter {
     private final SeckillVoucherMapper seckillVoucherMapper;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
+    private final OrderMetrics metrics;
 
     public OrderBatchWriter(VoucherOrderMapper orderMapper,
                             SeckillVoucherMapper seckillVoucherMapper,
                             StringRedisTemplate redis,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            OrderMetrics metrics) {
         this.orderMapper = orderMapper;
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.redis = redis;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.metrics = metrics;
     }
 
     /**
@@ -82,11 +86,18 @@ public class OrderBatchWriter {
                 }
                 return n;
             });
+            int insertedCount = inserted == null ? 0 : inserted;
+            int duplicates = rows.size() - insertedCount;
+            if (duplicates > 0) {
+                metrics.duplicate(voucherId, duplicates);
+            }
             clearPending(voucherId, rows);
             log.info("批量落库完成，voucherId={}，本批={}，实际插入={}",
-                    voucherId, rows.size(), inserted == null ? 0 : inserted);
+                    voucherId, rows.size(), insertedCount);
         } catch (StockExhaustedException e) {
             // DB 库存不足是业务失败，重投不会成功；补偿 Redis 后 ACK
+            metrics.stockDrift(voucherId);
+            metrics.consumeFailed("stock");
             compensateStockExhausted(voucherId, rows);
             log.error("数据库库存不足，已补偿 Redis，voucherId={}，本批={}", voucherId, rows.size(), e);
         } catch (DataAccessException e) {

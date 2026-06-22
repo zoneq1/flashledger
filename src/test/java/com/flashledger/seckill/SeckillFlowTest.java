@@ -55,7 +55,8 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "management.prometheus.metrics.export.enabled=true")
 class SeckillFlowTest {
 
     @Container
@@ -203,6 +204,13 @@ class SeckillFlowTest {
         ResponseEntity<JsonNode> missing = exchangeOrder(token1, "999999999999999999");
         assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
         assertEquals(40400, missing.getBody().path("code").asInt());
+
+        // Prometheus 端点已暴露，秒杀计数与耗时可见
+        String prometheus = rest.getForObject("/actuator/prometheus", String.class);
+        assertNotNull(prometheus);
+        assertTrue(prometheus.contains("fl_order_requests_total"));
+        assertTrue(prometheus.contains("result=\"ok\""));
+        assertTrue(prometheus.contains("fl_order_latency_seconds"));
     }
 
     private ConsumeConcurrentlyStatus consume(List<OrderMessage> messages) throws Exception {

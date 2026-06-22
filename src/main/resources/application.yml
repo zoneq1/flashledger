@@ -21,6 +21,10 @@ mybatis-plus:
     banner: false
 
 flashledger:
+  metrics:
+    # 活动券台账/库存差采样间隔
+    sample-interval-ms: 15000
+    sample-initial-delay-ms: 15000
   auth:
     # 登录 token 在 Redis 中的滑动有效期
     token-ttl-minutes: 30
@@ -87,4 +91,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: flashledger

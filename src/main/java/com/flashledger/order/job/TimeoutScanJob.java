@@ -1,5 +1,6 @@
 package com.flashledger.order.job;
 
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.order.service.TimeoutService;
 import org.slf4j.Logger;
@@ -23,15 +24,18 @@ public class TimeoutScanJob {
     private final TimeoutService timeoutService;
     private final long beforeMinutes;
     private final int limit;
+    private final OrderMetrics metrics;
 
     public TimeoutScanJob(VoucherOrderMapper orderMapper,
                           TimeoutService timeoutService,
                           @Value("${flashledger.timeout.scan-before-minutes:35}") long beforeMinutes,
-                          @Value("${flashledger.timeout.scan-limit:500}") int limit) {
+                          @Value("${flashledger.timeout.scan-limit:500}") int limit,
+                          OrderMetrics metrics) {
         this.orderMapper = orderMapper;
         this.timeoutService = timeoutService;
         this.beforeMinutes = beforeMinutes;
         this.limit = limit;
+        this.metrics = metrics;
     }
 
     /**
@@ -55,6 +59,7 @@ public class TimeoutScanJob {
             log.info("超时扫描完成 before={} candidates={} processed={}",
                     before, orderIds.size(), processed);
         }
+        metrics.timeoutScan(processed > 0);
         return processed;
     }
 }

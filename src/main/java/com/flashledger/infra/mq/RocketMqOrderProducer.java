@@ -1,6 +1,7 @@
 package com.flashledger.infra.mq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.dto.OrderMessage;
 import org.apache.rocketmq.client.producer.SendResult;
 import org.apache.rocketmq.client.producer.SendStatus;
@@ -24,13 +25,16 @@ public class RocketMqOrderProducer implements OrderProducer {
     private final ObjectMapper objectMapper;
     private final String topic;
     private final String tag;
+    private final OrderMetrics metrics;
 
     public RocketMqOrderProducer(org.apache.rocketmq.client.producer.DefaultMQProducer producer,
                                  ObjectMapper objectMapper,
+                                 OrderMetrics metrics,
                                  @Value("${flashledger.rocketmq.order-topic}") String topic,
                                  @Value("${flashledger.rocketmq.order-tag}") String tag) {
         this.producer = producer;
         this.objectMapper = objectMapper;
+        this.metrics = metrics;
         this.topic = topic;
         this.tag = tag;
     }
@@ -46,10 +50,12 @@ public class RocketMqOrderProducer implements OrderProducer {
             SendResult result = producer.send(mqMessage);
             boolean ok = result != null && result.getSendStatus() == SendStatus.SEND_OK;
             if (!ok) {
+                metrics.mqSendFailed(topic);
                 log.warn("下单消息未确认 orderId={} result={}", message.orderId(), result);
             }
             return ok;
         } catch (Exception e) {
+            metrics.mqSendFailed(topic);
             log.error("下单消息发送失败 orderId={}", message.orderId(), e);
             return false;
         }

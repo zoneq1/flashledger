@@ -1,10 +1,12 @@
 package com.flashledger.order;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.exception.TransientOrderException;
 import com.flashledger.order.listener.OrderConsumer;
 import com.flashledger.order.service.OrderBatchWriter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
 import org.apache.rocketmq.common.message.MessageExt;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,9 @@ class OrderConsumerTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final OrderBatchWriter batchWriter = mock(OrderBatchWriter.class);
-    private final OrderConsumer consumer = new OrderConsumer(objectMapper, batchWriter);
+    private final OrderMetrics metrics = new OrderMetrics(new SimpleMeterRegistry());
+    private final OrderConsumer consumer = new OrderConsumer(
+            objectMapper, batchWriter, metrics, "fl-order-topic");
 
     @Test
     void transientFailureReturnsReconsumeLater() throws Exception {

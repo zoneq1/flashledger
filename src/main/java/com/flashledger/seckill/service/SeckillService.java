@@ -2,6 +2,7 @@ package com.flashledger.seckill.service;
 
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
+import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.infra.mq.OrderProducer;
 import com.flashledger.infra.mq.TimeoutProducer;
 import com.flashledger.infra.redis.RedisIdWorker;
@@ -10,6 +11,7 @@ import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.dto.TimeoutMessage;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.seckill.dto.SeckillResponse;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -43,22 +45,44 @@ public class SeckillService {
     private final OrderProducer orderProducer;
     private final TimeoutProducer timeoutProducer;
     private final VoucherOrderMapper orderMapper;
+    private final OrderMetrics metrics;
 
     public SeckillService(SeckillActivityCache activityCache,
                           RedisIdWorker idWorker,
                           StringRedisTemplate redis,
                           OrderProducer orderProducer,
                           TimeoutProducer timeoutProducer,
-                          VoucherOrderMapper orderMapper) {
+                          VoucherOrderMapper orderMapper,
+                          OrderMetrics metrics) {
         this.activityCache = activityCache;
         this.idWorker = idWorker;
         this.redis = redis;
         this.orderProducer = orderProducer;
         this.timeoutProducer = timeoutProducer;
         this.orderMapper = orderMapper;
+        this.metrics = metrics;
     }
 
+    /**
+     * 秒杀入口：记录结果与耗时，业务异常按结果归类后原样抛出。
+     */
     public SeckillResponse seckill(Long voucherId, Long userId) {
+        Timer.Sample sample = metrics.startOrder();
+        String result = "error";
+        try {
+            SeckillResponse response = doSeckill(voucherId, userId);
+            result = response.duplicated() ? "duplicate" : "ok";
+            return response;
+        } catch (BizException e) {
+            result = e.getResultCode() == ResultCode.STOCK_EXHAUSTED ? "sold_out" : "error";
+            throw e;
+        } finally {
+            metrics.orderResult(result);
+            metrics.stopOrder(sample);
+        }
+    }
+
+    private SeckillResponse doSeckill(Long voucherId, Long userId) {
         SeckillActivity activity = activityCache.get(voucherId);
         if (activity == null) {
             throw new BizException(ResultCode.NOT_FOUND, "券不存在或不是秒杀券");

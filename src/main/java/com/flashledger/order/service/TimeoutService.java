@@ -87,7 +87,8 @@ public class TimeoutService {
                             "seckill:stock:" + order.getVoucherId(),
                             "seckill:pend:" + order.getVoucherId(),
                             "seckill:retry:" + order.getVoucherId(),
-                            "seckill:order:meta:" + orderId),
+                            "seckill:order:meta:" + orderId,
+                            "seckill:order:" + order.getVoucherId()),
                     String.valueOf(order.getUserId()),
                     String.valueOf(orderId),
                     String.valueOf(order.getVoucherId()));

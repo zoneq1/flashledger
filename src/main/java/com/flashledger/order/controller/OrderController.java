@@ -6,6 +6,7 @@ import com.flashledger.order.dto.OrderVO;
 import com.flashledger.order.service.OrderService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,5 +34,15 @@ public class OrderController {
     @GetMapping("/{orderId}")
     public Result<OrderVO> detail(@PathVariable Long orderId) {
         return Result.ok(orderService.detail(orderId));
+    }
+
+    @PostMapping("/{orderId}/pay")
+    public Result<OrderVO> pay(@PathVariable Long orderId) {
+        return Result.ok(orderService.pay(orderId));
+    }
+
+    @PostMapping("/{orderId}/cancel")
+    public Result<OrderVO> cancel(@PathVariable Long orderId) {
+        return Result.ok(orderService.cancel(orderId));
     }
 }

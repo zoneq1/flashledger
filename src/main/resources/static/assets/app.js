@@ -18,7 +18,13 @@ const STATUS_META = {
     4: { label: '已取消', cls: 'st-4' },
     5: { label: '退款中', cls: 'st-5' },
     6: { label: '已退款', cls: 'st-6' },
-    PENDING: { label: '排队中', cls: 'st-pending' }
+    PENDING: { label: '排队中', cls: 'st-pending' },
+    PAID: { label: '已支付', cls: 'st-2' },
+    USED: { label: '已核销', cls: 'st-3' },
+    CANCELLED: { label: '已取消', cls: 'st-4' },
+    REFUND: { label: '退款中', cls: 'st-5' },
+    REFUNDED: { label: '已退款', cls: 'st-6' },
+    UNKNOWN: { label: '未知', cls: 'st-4' }
 };
 
 const ORDER_FILTERS = [
@@ -670,9 +676,16 @@ function orderRow(order) {
 }
 
 function drawerTemplate(order) {
-    const actions = [
+    const actions = [];
+    if (order.status === 'PENDING') {
+        actions.push(
+            `<button class="btn btn-ghost btn-sm" type="button" data-action="cancel" data-id="${esc(order.orderId)}">取消订单</button>`,
+            `<button class="btn btn-primary btn-sm" type="button" data-action="pay" data-id="${esc(order.orderId)}">支付（演示）</button>`
+        );
+    }
+    actions.push(
         `<button class="btn btn-ghost btn-sm" type="button" data-action="close-drawer">关闭</button>`
-    ];
+    );
 
     return `
         <div class="drawer-mask" data-action="close-drawer"></div>
@@ -1189,7 +1202,7 @@ async function handleWrite(fn, successMessage) {
 
 async function handleOrderAction(action, orderId) {
     const labels = {
-        pay: '支付成功',
+        pay: '支付成功（演示）',
         cancel: '订单已取消',
         refund: '退款申请已提交'
     };
@@ -1206,6 +1219,8 @@ async function handleOrderAction(action, orderId) {
         cancel: () => api.cancelOrder(orderId),
         refund: () => api.refundOrder(orderId)
     };
+    // 操作完成后订单状态已变化，关闭旧抽屉，让列表重新拉取最新状态
+    state.selectedOrder = null;
     await handleWrite(actions[action], labels[action]);
 }
 

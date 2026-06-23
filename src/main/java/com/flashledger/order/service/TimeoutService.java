@@ -96,7 +96,7 @@ public class TimeoutService {
                     orderId, order.getVoucherId(), e);
         }
 
-        log.info("订单超时取消完成 orderId={} voucherId={}", orderId, order.getVoucherId());
+        log.info("订单取消完成 orderId={} voucherId={}", orderId, order.getVoucherId());
         return CancelOutcome.CANCELED;
     }
 

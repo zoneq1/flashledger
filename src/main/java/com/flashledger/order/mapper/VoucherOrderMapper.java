@@ -35,6 +35,16 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
                        @Param("cancelTime") LocalDateTime cancelTime);
 
     /**
+     * 仅把本人的未支付订单改为已支付；支付与取消并发时由该 CAS 裁决。
+     */
+    @Update("UPDATE tb_voucher_order SET status = 2, pay_time = #{payTime}, verify_code = #{verifyCode} "
+            + "WHERE id = #{orderId} AND user_id = #{userId} AND status = 1")
+    int payIfPending(@Param("orderId") Long orderId,
+                     @Param("userId") Long userId,
+                     @Param("payTime") LocalDateTime payTime,
+                     @Param("verifyCode") String verifyCode);
+
+    /**
      * 扫描超时未支付订单，走 idx_status_create。
      */
     @Select("SELECT id FROM tb_voucher_order WHERE status = 1 AND create_time < #{before} "

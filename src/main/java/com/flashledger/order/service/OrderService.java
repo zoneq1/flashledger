@@ -13,10 +13,12 @@ import com.flashledger.shop.domain.Shop;
 import com.flashledger.shop.mapper.ShopMapper;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.VoucherMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -36,19 +38,26 @@ public class OrderService {
     private static final DateTimeFormatter FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final char[] VERIFY_CODE_CHARS =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toCharArray();
+
     private final VoucherOrderMapper orderMapper;
     private final VoucherMapper voucherMapper;
     private final ShopMapper shopMapper;
     private final StringRedisTemplate redis;
+    private final TimeoutService timeoutService;
+    private final SecureRandom random = new SecureRandom();
 
     public OrderService(VoucherOrderMapper orderMapper,
                         VoucherMapper voucherMapper,
                         ShopMapper shopMapper,
-                        StringRedisTemplate redis) {
+                        StringRedisTemplate redis,
+                        TimeoutService timeoutService) {
         this.orderMapper = orderMapper;
         this.voucherMapper = voucherMapper;
         this.shopMapper = shopMapper;
         this.redis = redis;
+        this.timeoutService = timeoutService;
     }
 
     public OrderPageVO page(int pageNo, int size, Integer status) {
@@ -139,6 +148,84 @@ public class OrderService {
         } catch (RuntimeException e) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
+    }
+
+    /**
+     * 模拟支付：仅本人待支付订单可支付；已支付幂等返回原券码。
+     */
+    public OrderVO pay(Long orderId) {
+        VoucherOrder order = requireOwned(orderId);
+        if (Integer.valueOf(2).equals(order.getStatus())) {
+            return toVO(order);
+        }
+        if (!Integer.valueOf(1).equals(order.getStatus())) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED);
+        }
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            String verifyCode = newVerifyCode();
+            try {
+                int rows = orderMapper.payIfPending(
+                        orderId, order.getUserId(), LocalDateTime.now(), verifyCode);
+                if (rows == 1) {
+                    return toVO(requireExisting(orderId));
+                }
+                VoucherOrder latest = requireExisting(orderId);
+                if (Integer.valueOf(2).equals(latest.getStatus())) {
+                    return toVO(latest);
+                }
+                throw new BizException(ResultCode.STATUS_NOT_ALLOWED);
+            } catch (DuplicateKeyException e) {
+                // 券码唯一键冲突，换一个码重试；三次仍冲突按系统异常处理
+            }
+        }
+        throw new BizException(ResultCode.SYSTEM_ERROR);
+    }
+
+    /**
+     * 主动取消：仅本人待支付订单可取消；已取消幂等返回。
+     */
+    public OrderVO cancel(Long orderId) {
+        requireOwned(orderId);
+        TimeoutService.CancelOutcome outcome = timeoutService.cancel(orderId);
+        return switch (outcome) {
+            case CANCELED, ALREADY_CANCELED -> toVO(requireExisting(orderId));
+            case NOT_CANCELABLE -> throw new BizException(ResultCode.STATUS_NOT_ALLOWED);
+            case MISSING -> throw new BizException(ResultCode.NOT_FOUND);
+        };
+    }
+
+    private VoucherOrder requireOwned(Long orderId) {
+        VoucherOrder order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        if (!AuthContext.getUserId().equals(order.getUserId())) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
+        return order;
+    }
+
+    private VoucherOrder requireExisting(Long orderId) {
+        VoucherOrder order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        return order;
+    }
+
+    private OrderVO toVO(VoucherOrder order) {
+        Voucher voucher = voucherMapper.selectById(order.getVoucherId());
+        Shop shop = voucher == null ? null : shopMapper.selectById(voucher.getShopId());
+        return toVO(order, voucher, shop);
+    }
+
+    private String newVerifyCode() {
+        StringBuilder builder = new StringBuilder(12);
+        for (int i = 0; i < 12; i++) {
+            builder.append(VERIFY_CODE_CHARS[random.nextInt(VERIFY_CODE_CHARS.length)]);
+        }
+        return builder.toString();
     }
 
     private OrderVO toVO(VoucherOrder order, Voucher voucher, Shop shop) {

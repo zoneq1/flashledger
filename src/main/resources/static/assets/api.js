@@ -478,11 +478,11 @@ export const api = {
     },
 
     payOrder(orderId) {
-        return notImplemented(`POST /api/v1/order/${orderId}/pay`);
+        return request(`/order/${encodeURIComponent(orderId)}/pay`, { method: 'POST' });
     },
 
     cancelOrder(orderId) {
-        return notImplemented(`POST /api/v1/order/${orderId}/cancel`);
+        return request(`/order/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
     },
 
     refundOrder(orderId) {

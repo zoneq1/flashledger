@@ -1,11 +1,13 @@
 package com.flashledger.order.controller;
 
 import com.flashledger.common.Result;
+import com.flashledger.order.dto.OrderPageVO;
 import com.flashledger.order.dto.OrderVO;
 import com.flashledger.order.service.OrderService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -19,6 +21,13 @@ public class OrderController {
 
     public OrderController(OrderService orderService) {
         this.orderService = orderService;
+    }
+
+    @GetMapping("/page")
+    public Result<OrderPageVO> page(@RequestParam(defaultValue = "1") int page,
+                                    @RequestParam(defaultValue = "20") int size,
+                                    @RequestParam(required = false) Integer status) {
+        return Result.ok(orderService.page(page, size, status));
     }
 
     @GetMapping("/{orderId}")

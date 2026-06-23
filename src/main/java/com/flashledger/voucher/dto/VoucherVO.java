@@ -18,6 +18,8 @@ public record VoucherVO(
         Integer total,
         Integer sold,
         LocalDateTime beginTime,
-        LocalDateTime endTime
+        LocalDateTime endTime,
+        String tag,
+        String cover
 ) {
 }

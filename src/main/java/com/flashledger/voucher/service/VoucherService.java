@@ -99,7 +99,9 @@ public class VoucherService {
                 totalOf(seckill),
                 soldOf(seckill),
                 voucher.getBeginTime(),
-                voucher.getEndTime());
+                voucher.getEndTime(),
+                tagOf(voucher),
+                coverOf(voucher));
     }
 
     private VoucherDetailVO toDetail(Voucher voucher, Shop shop, SeckillVoucher seckill) {
@@ -116,9 +118,17 @@ public class VoucherService {
                 soldOf(seckill),
                 voucher.getBeginTime(),
                 voucher.getEndTime(),
-                Integer.valueOf(1).equals(voucher.getType()) ? "限时秒杀" : "代金券",
-                "cover-" + ((voucher.getId() - 1) % 4 + 1),
+                tagOf(voucher),
+                coverOf(voucher),
                 voucher.getRules());
+    }
+
+    private String tagOf(Voucher voucher) {
+        return Integer.valueOf(1).equals(voucher.getType()) ? "限时秒杀" : "代金券";
+    }
+
+    private String coverOf(Voucher voucher) {
+        return "cover-" + ((voucher.getId() - 1) % 4 + 1);
     }
 
     private Integer stockOf(SeckillVoucher seckill) {

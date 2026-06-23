@@ -68,6 +68,22 @@ function isAuthed() {
     return Boolean(localStorage.getItem(TOKEN_KEY));
 }
 
+function clearSession() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    state.user = null;
+    state.selectedOrder = null;
+}
+
+function handleAuthError(error) {
+    if (error instanceof ApiError && (error.code === 40100 || error.code === 401)) {
+        clearSession();
+        location.replace('#/login');
+        return true;
+    }
+    return false;
+}
+
 const ESCAPE_MAP = {
     '&': '&amp;',
     '<': '&lt;',
@@ -254,6 +270,9 @@ async function render() {
             location.replace('#/home');
         }
     } catch (error) {
+        if (handleAuthError(error)) {
+            return;
+        }
         if (version === renderVersion) {
             view.innerHTML = errorTemplate(error);
         }
@@ -281,12 +300,16 @@ function updateChrome(route, authed) {
    -------------------------------------------------------------------------- */
 
 async function renderHome(version) {
-    const [shops, vouchers] = await Promise.all([api.listShops(), api.listVouchers()]);
+    const shops = await api.listShops();
+    if (version !== renderVersion) {
+        return;
+    }
+    const groups = await Promise.all((shops || []).map((shop) => api.listVouchers(shop.id)));
     if (version !== renderVersion) {
         return;
     }
     state.shops = shops || [];
-    state.vouchers = vouchers || [];
+    state.vouchers = groups.flat();
     view.innerHTML = homeTemplate(state.shops, state.vouchers);
 }
 
@@ -302,7 +325,7 @@ function homeTemplate(shops, vouchers) {
             <div>
                 <p class="eyebrow">FLASHLEDGER · 秒杀券</p>
                 <h1>今天，去抢一张<br><span>值得出发的券</span></h1>
-                <p>高并发券交易履约平台的前端演示壳。库存、订单、退款、核销与对账的页面先就位，真实接口按 W2 起的开发卡逐张接入。</p>
+                <p>高并发券交易履约平台。店铺、券、秒杀与订单已经接入真实接口，退款、核销与对账按 W4 继续接入。</p>
                 <div class="hero-stats">
                     <div class="hero-stat">
                         <strong>${shops.length}</strong>
@@ -349,7 +372,7 @@ function homeTemplate(shops, vouchers) {
                     <h2>合作店铺</h2>
                     <p class="muted small">先选店铺，再挑一张今天想去的券。</p>
                 </div>
-                <span class="muted small">演示数据 · ${shops.length} 家</span>
+                <span class="muted small">实时数据 · ${shops.length} 家</span>
             </div>
             ${shops.length
                 ? `<div class="shop-grid">${shops.map(shopCard).join('')}</div>`
@@ -360,7 +383,7 @@ function homeTemplate(shops, vouchers) {
             <div class="section-head">
                 <div>
                     <h2>正在抢</h2>
-                    <p class="muted small">价格与库存为演示数据，点击券卡进入详情。</p>
+                    <p class="muted small">价格与库存来自后端，点击券卡进入详情。</p>
                 </div>
                 <span class="muted small">${vouchers.length} 张券</span>
             </div>
@@ -528,7 +551,7 @@ function voucherTemplate(voucher, shop) {
                             data-action="seckill"
                             data-id="${esc(voucher.id)}"
                             ${disabled ? 'disabled' : ''}>${buttonText}</button>
-                    <span class="muted small">${disabled ? '当前不可抢，按钮已置灰。' : '演示壳：点击只提示“接口待接入”。'}</span>
+                    <span class="muted small">${disabled ? '当前不可抢，按钮已置灰。' : '真实接口：成功后进入订单排队。'}</span>
                 </div>
 
                 <div class="notice">${esc(voucher.notice)}</div>
@@ -566,6 +589,7 @@ function voucherTemplate(voucher, shop) {
 
 async function renderOrdersPage(route, version) {
     const statusParam = route.query.get('status');
+    const openId = route.query.get('open');
     const allowed = ORDER_FILTERS.map(([value]) => value);
     state.orderFilter = statusParam && allowed.includes(statusParam) ? statusParam : 'ALL';
 
@@ -577,6 +601,9 @@ async function renderOrdersPage(route, version) {
     state.orderTotal = Number(data.total ?? state.orders.length);
     state.selectedOrder = null;
     view.innerHTML = ordersTemplate();
+    if (openId) {
+        await openOrder(openId);
+    }
 }
 
 function renderOrdersView() {
@@ -643,22 +670,9 @@ function orderRow(order) {
 }
 
 function drawerTemplate(order) {
-    const status = Number(order.status);
-    const canPay = status === 1;
-    const canRefund = status === 2 || status === 3;
-    const actions = [];
-
-    if (canPay) {
-        actions.push(`<button class="btn btn-primary btn-sm" type="button" data-action="pay" data-id="${esc(order.orderId)}">去支付</button>`);
-        actions.push(`<button class="btn btn-secondary btn-sm" type="button" data-action="cancel" data-id="${esc(order.orderId)}">取消订单</button>`);
-    }
-    if (canRefund) {
-        actions.push(`<button class="btn btn-secondary btn-sm" type="button" data-action="refund" data-id="${esc(order.orderId)}">申请退款</button>`);
-    }
-    if (status === 5) {
-        actions.push(`<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-orders">刷新状态</button>`);
-    }
-    actions.push(`<button class="btn btn-ghost btn-sm" type="button" data-action="close-drawer">关闭</button>`);
+    const actions = [
+        `<button class="btn btn-ghost btn-sm" type="button" data-action="close-drawer">关闭</button>`
+    ];
 
     return `
         <div class="drawer-mask" data-action="close-drawer"></div>
@@ -697,6 +711,9 @@ async function openOrder(orderId) {
             renderOrdersView();
         }
     } catch (error) {
+        if (handleAuthError(error)) {
+            return;
+        }
         showToast(error.message || '订单加载失败', 'error');
     }
 }
@@ -706,7 +723,17 @@ async function openOrder(orderId) {
    -------------------------------------------------------------------------- */
 
 function renderVerifyPage() {
-    view.innerHTML = verifyTemplate();
+    view.innerHTML = `
+        <section class="page-head">
+            <div>
+                <p class="eyebrow">VERIFY DESK</p>
+                <h1>核销台</h1>
+                <p class="muted">核销接口在 W4 接入；当前不展示演示数据，也不伪造核销结果。</p>
+            </div>
+            <span class="chip st-4">W4 待接入</span>
+        </section>
+        ${emptyTemplate('核销尚未接入', 'W4 接入券码核销与幂等校验后，这里再开放输入。')}
+    `;
 }
 
 function verifyTemplate() {
@@ -804,24 +831,20 @@ async function handleVerify(form) {
    -------------------------------------------------------------------------- */
 
 async function renderAdminPage(route, version) {
-    const tabParam = route.query.get('tab');
-    const tabs = ['settlement', 'reconcile', 'publish'];
-    state.adminTab = tabs.includes(tabParam) ? tabParam : 'settlement';
-
-    let data;
-    if (state.adminTab === 'settlement') {
-        data = await api.getSettlement(1, localDate());
-    } else if (state.adminTab === 'reconcile') {
-        data = await api.getReconcileDiff(1);
-    } else {
-        data = await api.listPublish();
-    }
-
     if (version !== renderVersion) {
         return;
     }
-    state.adminData = data;
-    view.innerHTML = adminTemplate();
+    view.innerHTML = `
+        <section class="page-head">
+            <div>
+                <p class="eyebrow">OPERATIONS</p>
+                <h1>后台</h1>
+                <p class="muted">日结、对账、券发布在 W4 接入；当前不展示演示数据。</p>
+            </div>
+            <span class="chip st-4">W4 待接入</span>
+        </section>
+        ${emptyTemplate('后台尚未接入', 'W4 接入日结、对账差异与券发布后，这里再开放。')}
+    `;
 }
 
 function adminTemplate() {
@@ -1034,24 +1057,24 @@ function loginTemplate() {
         <section class="login-page">
             <div class="login-brand">
                 <span class="brand-mark big">F</span>
-                <p class="eyebrow">FLASHLEDGER / DEMO</p>
-                <h1>高并发券交易<br><span>履约演示台</span></h1>
-                <p>秒杀、订单、退款、核销与对账的页面先就位。当前是纯静态演示壳，真实接口按开发卡逐张接入。</p>
+                <p class="eyebrow">FLASHLEDGER / LIVE</p>
+                <h1>高并发券交易<br><span>履约平台</span></h1>
+                <p>店铺、券、秒杀与订单已接入真实接口；退款、核销与对账在 W4 继续接入。</p>
                 <ul class="login-points">
-                    <li>读接口走本地 mock，写操作只提示“接口待接入”</li>
+                    <li>登录、店铺、券、秒杀、订单走后端真实接口</li>
                     <li>桌面与移动端自适应，无外部字体、图片与 CDN</li>
-                    <li>与后端联调时只切换 <code>api.js</code> 的 <code>USE_MOCK</code></li>
+                    <li>演示账号：13900000001 / 123456</li>
                 </ul>
             </div>
             <div class="login-card">
-                <p class="eyebrow">DEMO ACCESS</p>
-                <h2>演示登录</h2>
-                <p class="muted">任意 11 位手机号 + 任意验证码即可进入；数据均为本地 mock，不会写入数据库。</p>
+                <p class="eyebrow">SIGN IN</p>
+                <h2>登录</h2>
+                <p class="muted">使用演示账号登录；首次登录会自动创建用户。</p>
                 <form class="login-form" id="login-form">
                     <label class="field">
                         <span>手机号</span>
                         <input name="phone"
-                               value="13800000000"
+                               value="13900000001"
                                inputmode="numeric"
                                maxlength="11"
                                autocomplete="tel"
@@ -1060,16 +1083,16 @@ function loginTemplate() {
                     <label class="field">
                         <span>验证码</span>
                         <input name="code"
-                               value="1234"
+                               value="123456"
                                inputmode="numeric"
                                maxlength="6"
                                autocomplete="one-time-code"
                                required>
                     </label>
-                    <button class="btn btn-primary btn-block" type="submit">进入演示</button>
+                    <button class="btn btn-primary btn-block" type="submit">登录</button>
                 </form>
                 <div class="login-note">
-                    演示壳说明：订单、库存、对账数字均为本地 mock；点击下单、支付、退款、核销、发布等写操作只会提示“接口待接入”，不会伪造成功。
+                    当前版本已接入买家主链路；支付、退款、核销、后台仍待 W4，未开放入口。
                 </div>
             </div>
         </section>
@@ -1128,22 +1151,28 @@ async function handleLogin(form) {
         localStorage.setItem(TOKEN_KEY, result.token);
         localStorage.setItem(USER_KEY, JSON.stringify(result.user));
         state.user = result.user;
-        showToast('已进入演示', 'success');
+        showToast('登录成功', 'success');
         location.hash = '#/home';
     } catch (error) {
         showToast(error.message || '登录失败', 'error');
     } finally {
         button.disabled = false;
-        button.textContent = '进入演示';
+        button.textContent = '登录';
     }
 }
 
 async function handleSeckill(voucherId) {
     try {
-        await api.seckill(voucherId);
-        showToast('抢购成功', 'success');
-        location.hash = '#/orders';
+        const result = await api.seckill(voucherId);
+        const orderId = result && result.orderId ? String(result.orderId) : '';
+        showToast(result && result.duplicated ? '已抢过，打开原订单' : '抢购成功', 'success');
+        location.hash = orderId
+            ? `#/orders?open=${encodeURIComponent(orderId)}`
+            : '#/orders';
     } catch (error) {
+        if (handleAuthError(error)) {
+            return;
+        }
         showToast(error.message || '抢购失败', 'error');
     }
 }
@@ -1192,10 +1221,7 @@ document.addEventListener('click', (event) => {
     const action = target.dataset.action;
 
     if (action === 'logout') {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-        state.user = null;
-        state.selectedOrder = null;
+        clearSession();
         location.hash = '#/login';
         return;
     }

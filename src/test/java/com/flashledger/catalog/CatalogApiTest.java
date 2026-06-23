@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -73,6 +74,9 @@ class CatalogApiTest {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     void loginThenReadShopsAndVouchers() {
         String token = login();
@@ -83,6 +87,8 @@ class CatalogApiTest {
 
         JsonNode vouchers = get("/api/v1/voucher/list?shopId=1", token);
         assertEquals(2, vouchers.path("data").size());
+        assertEquals("限时秒杀", vouchers.path("data").get(0).path("tag").asText());
+        assertEquals("cover-1", vouchers.path("data").get(0).path("cover").asText());
 
         JsonNode detail = get("/api/v1/voucher/1", token);
         assertEquals("西溪湿地摇橹船双人票", detail.path("data").path("title").asText());
@@ -119,6 +125,35 @@ class CatalogApiTest {
         ResponseEntity<JsonNode> response = exchange("/api/v1/voucher/list", token);
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals(40001, response.getBody().path("code").asInt());
+    }
+
+    @Test
+    void orderQueryExposesFrontendFields() {
+        String token = login();
+        Long userId = jdbc.queryForObject(
+                "SELECT id FROM tb_user WHERE phone = ?", Long.class, "13800000000");
+        long orderId = 1899999999999999001L;
+        jdbc.update("DELETE FROM tb_voucher_order WHERE id = ?", orderId);
+        jdbc.update("""
+                INSERT INTO tb_voucher_order (id, user_id, voucher_id, amount, status, create_time)
+                VALUES (?, ?, ?, ?, ?, NOW(3))
+                """, orderId, userId, 1L, 128.00, 1);
+
+        JsonNode page = get("/api/v1/order/page?page=1&size=20&status=1", token);
+        assertEquals(1, page.path("data").path("total").asInt());
+
+        JsonNode row = page.path("data").path("records").get(0);
+        assertEquals(String.valueOf(orderId), row.path("orderId").asText());
+        assertEquals("西溪湿地摇橹船双人票", row.path("voucherTitle").asText());
+        assertEquals("西溪湿地·摇橹船", row.path("shopName").asText());
+        assertEquals("PENDING", row.path("status").asText());
+
+        JsonNode detail = get("/api/v1/order/" + orderId, token);
+        assertEquals("西溪湿地摇橹船双人票", detail.path("data").path("voucherTitle").asText());
+        assertEquals("西溪湿地·摇橹船", detail.path("data").path("shopName").asText());
+        assertTrue(detail.path("data").path("payTime").isNull());
+
+        jdbc.update("DELETE FROM tb_voucher_order WHERE id = ?", orderId);
     }
 
     private String login() {

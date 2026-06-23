@@ -9,7 +9,7 @@
    写操作自动带 X-Request-Id（对应文档 §7.5 的接口幂等键）。
    ========================================================================== */
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 const BASE = '/api/v1';
 const TOKEN_KEY = 'fl_token';
 
@@ -423,7 +423,11 @@ export const api = {
         if (USE_MOCK) {
             return mockListShops();
         }
-        return Promise.reject(new ApiError(50000, '文档暂无店铺列表接口，联调前需补 /api/v1/shop/list'));
+        return request('/shop/list').then((list) => (list || []).map((shop) => ({
+            ...shop,
+            short: shop.shortName,
+            desc: shop.description
+        })));
     },
 
     listVouchers(shopId) {
@@ -455,27 +459,15 @@ export const api = {
     },
 
     getSettlement(shopId, date) {
-        if (USE_MOCK) {
-            return mockGetSettlement(shopId, date);
-        }
-        return request(`/admin/settlement/daily?shopId=${encodeURIComponent(shopId)}&date=${encodeURIComponent(date)}`);
+        return notImplemented('GET /api/v1/admin/settlement/daily');
     },
 
     getReconcileDiff(voucherId) {
-        if (USE_MOCK) {
-            return mockGetReconcileDiff(voucherId);
-        }
-        const query = voucherId === undefined || voucherId === null || voucherId === ''
-            ? ''
-            : `&voucherId=${encodeURIComponent(voucherId)}`;
-        return request(`/admin/reconcile/diff?shopId=1&date=${encodeURIComponent(localDate())}${query}`);
+        return notImplemented('GET /api/v1/admin/reconcile/diff');
     },
 
     listPublish() {
-        if (USE_MOCK) {
-            return mockListPublish();
-        }
-        return Promise.reject(new ApiError(50000, '文档暂无券发布列表接口，联调前需补'));
+        return notImplemented('GET /api/v1/admin/voucher/list');
     },
 
     seckill(voucherId) {
@@ -486,52 +478,26 @@ export const api = {
     },
 
     payOrder(orderId) {
-        if (USE_MOCK) {
-            return notImplemented(`POST /api/v1/order/${orderId}/pay`);
-        }
-        return request(`/order/${encodeURIComponent(orderId)}/pay`, { method: 'POST', idempotent: true });
+        return notImplemented(`POST /api/v1/order/${orderId}/pay`);
     },
 
     cancelOrder(orderId) {
-        if (USE_MOCK) {
-            return notImplemented(`POST /api/v1/order/${orderId}/cancel`);
-        }
-        return request(`/order/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', idempotent: true });
+        return notImplemented(`POST /api/v1/order/${orderId}/cancel`);
     },
 
     refundOrder(orderId) {
-        if (USE_MOCK) {
-            return notImplemented(`POST /api/v1/order/${orderId}/refund`);
-        }
-        return request(`/order/${encodeURIComponent(orderId)}/refund`, { method: 'POST', idempotent: true });
+        return notImplemented(`POST /api/v1/order/${orderId}/refund`);
     },
 
     verify(payload) {
-        if (USE_MOCK) {
-            return notImplemented('POST /api/v1/verify');
-        }
-        return request('/verify', { method: 'POST', body: payload, idempotent: true });
+        return notImplemented('POST /api/v1/verify');
     },
 
     runReconcile(shopId, date) {
-        if (USE_MOCK) {
-            return notImplemented('POST /api/v1/admin/reconcile/run');
-        }
-        return request('/admin/reconcile/run', {
-            method: 'POST',
-            body: { shopId, date },
-            idempotent: true
-        });
+        return notImplemented('POST /api/v1/admin/reconcile');
     },
 
     publishVoucher(voucherId, publish) {
-        if (USE_MOCK) {
-            return notImplemented(`POST /api/v1/admin/voucher/${voucherId}/publish`);
-        }
-        return request(`/admin/voucher/${encodeURIComponent(voucherId)}/publish`, {
-            method: 'POST',
-            body: { publish },
-            idempotent: true
-        });
+        return notImplemented(`POST /api/v1/admin/voucher/${voucherId}/publish`);
     }
 };

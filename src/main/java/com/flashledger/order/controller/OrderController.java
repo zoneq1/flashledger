@@ -7,6 +7,7 @@ import com.flashledger.order.dto.OrderPageVO;
 import com.flashledger.order.dto.OrderVO;
 import com.flashledger.order.service.OrdinaryOrderService;
 import com.flashledger.order.service.OrderService;
+import com.flashledger.order.service.RefundService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,11 +26,14 @@ public class OrderController {
 
     private final OrderService orderService;
     private final OrdinaryOrderService ordinaryOrderService;
+    private final RefundService refundService;
 
     public OrderController(OrderService orderService,
-                           OrdinaryOrderService ordinaryOrderService) {
+                           OrdinaryOrderService ordinaryOrderService,
+                           RefundService refundService) {
         this.orderService = orderService;
         this.ordinaryOrderService = ordinaryOrderService;
+        this.refundService = refundService;
     }
 
     @PostMapping
@@ -57,5 +61,13 @@ public class OrderController {
     @PostMapping("/{orderId}/cancel")
     public Result<OrderVO> cancel(@PathVariable Long orderId) {
         return Result.ok(orderService.cancel(orderId));
+    }
+
+    /**
+     * 演示退款：已支付订单同步 2→6，不写退款单。
+     */
+    @PostMapping("/{orderId}/refund")
+    public Result<OrderVO> refund(@PathVariable Long orderId) {
+        return Result.ok(refundService.refund(orderId));
     }
 }

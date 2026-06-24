@@ -45,6 +45,16 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
                      @Param("verifyCode") String verifyCode);
 
     /**
+     * 演示退款：仅把本人的已支付订单改为已退款。
+     * 状态 6 后 active_key 生成列为 NULL，唯一索引自动释放，允许重新下单。
+     */
+    @Update("UPDATE tb_voucher_order SET status = 6, refund_time = #{refundTime} "
+            + "WHERE id = #{orderId} AND user_id = #{userId} AND status = 2")
+    int refundIfPaid(@Param("orderId") Long orderId,
+                     @Param("userId") Long userId,
+                     @Param("refundTime") LocalDateTime refundTime);
+
+    /**
      * 扫描超时未支付订单，走 idx_status_create。
      */
     @Select("SELECT id FROM tb_voucher_order WHERE status = 1 AND create_time < #{before} "

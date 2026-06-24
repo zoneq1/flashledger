@@ -684,6 +684,11 @@ function drawerTemplate(order) {
             `<button class="btn btn-primary btn-sm" type="button" data-action="pay" data-id="${esc(order.orderId)}">支付（演示）</button>`
         );
     }
+    if (order.status === 'PAID') {
+        actions.push(
+            `<button class="btn btn-ghost btn-sm" type="button" data-action="refund" data-id="${esc(order.orderId)}">退款（演示）</button>`
+        );
+    }
     actions.push(
         `<button class="btn btn-ghost btn-sm" type="button" data-action="close-drawer">关闭</button>`
     );
@@ -1221,13 +1226,13 @@ async function handleOrderAction(action, orderId) {
     const labels = {
         pay: '支付成功（演示）',
         cancel: '订单已取消',
-        refund: '退款申请已提交'
+        refund: '退款完成（演示）'
     };
 
     if (action === 'cancel' && !window.confirm('确定取消这笔订单？取消后库存会按规则回补。')) {
         return;
     }
-    if (action === 'refund' && !window.confirm('退款申请提交后会进入退款流程，确定继续？')) {
+    if (action === 'refund' && !window.confirm('退款后会立即回补库存并允许重新下单，确定继续？')) {
         return;
     }
 

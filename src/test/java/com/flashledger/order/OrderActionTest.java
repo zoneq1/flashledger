@@ -35,7 +35,9 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 
@@ -236,6 +238,79 @@ class OrderActionTest {
         assertEquals(12, ordinarySold(5));
     }
 
+    @Test
+    void refundPaidSeckillOrderAndAllowReorder() {
+        Login alice = login("13900000041");
+        Login bob = login("13900000042");
+        insertOrder(9003L, alice.userId(), new BigDecimal("128.00"));
+        markPaid(9003L);
+        redis.opsForHash().put("seckill:order:1", String.valueOf(alice.userId()), "9003");
+        redis.opsForHash().put("seckill:order:meta:9003", "userId", String.valueOf(alice.userId()));
+
+        ResponseEntity<JsonNode> refund = post(alice.token(), "/api/v1/order/9003/refund");
+        assertEquals(HttpStatus.OK, refund.getStatusCode());
+        assertEquals(0, refund.getBody().path("code").asInt());
+        assertEquals("REFUNDED", refund.getBody().path("data").path("status").asText());
+        assertEquals(6, orderStatus(9003L));
+        assertNotNull(jdbc.queryForObject(
+                "SELECT refund_time FROM tb_voucher_order WHERE id = 9003", LocalDateTime.class));
+        assertNull(jdbc.queryForObject(
+                "SELECT active_key FROM tb_voucher_order WHERE id = 9003", String.class));
+        assertEquals(37, stock());
+        assertEquals(163, sold());
+        assertFalse(redis.opsForHash().hasKey("seckill:order:1", String.valueOf(alice.userId())));
+
+        ResponseEntity<JsonNode> again = post(alice.token(), "/api/v1/order/9003/refund");
+        assertEquals(HttpStatus.OK, again.getStatusCode());
+        assertEquals("REFUNDED", again.getBody().path("data").path("status").asText());
+        assertEquals(37, stock());
+        assertEquals(163, sold());
+
+        ResponseEntity<JsonNode> other = post(bob.token(), "/api/v1/order/9003/refund");
+        assertEquals(HttpStatus.FORBIDDEN, other.getStatusCode());
+        assertEquals(40300, other.getBody().path("code").asInt());
+
+        ResponseEntity<JsonNode> reorder = post(alice.token(), "/api/v1/seckill/1");
+        assertEquals(HttpStatus.OK, reorder.getStatusCode());
+        assertEquals(0, reorder.getBody().path("code").asInt());
+        assertNotEquals("9003", reorder.getBody().path("data").path("orderId").asText());
+        assertEquals(36, stock());
+    }
+
+    @Test
+    void refundPaidOrdinaryOrderAndAllowReorder() {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE tb_voucher SET stock = 100, sold = 12, status = 1, type = 0, "
+                        + "begin_time = ?, end_time = ? WHERE id = 5",
+                now.minusHours(1), now.plusDays(1));
+
+        Login alice = login("13900000043");
+        ResponseEntity<JsonNode> created = postJson(alice.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        String orderId = created.getBody().path("data").path("orderId").asText();
+        post(alice.token(), "/api/v1/order/" + orderId + "/pay");
+
+        ResponseEntity<JsonNode> refund = post(alice.token(), "/api/v1/order/" + orderId + "/refund");
+        assertEquals(HttpStatus.OK, refund.getStatusCode());
+        assertEquals("REFUNDED", refund.getBody().path("data").path("status").asText());
+        assertEquals(6, orderStatus(Long.valueOf(orderId)));
+        assertEquals(100, ordinaryStock(5));
+        assertEquals(12, ordinarySold(5));
+
+        ResponseEntity<JsonNode> reorder = postJson(alice.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        assertEquals(HttpStatus.OK, reorder.getStatusCode());
+        assertNotEquals(orderId, reorder.getBody().path("data").path("orderId").asText());
+        assertEquals(99, ordinaryStock(5));
+        assertEquals(13, ordinarySold(5));
+
+        // 未支付订单不能退款
+        insertOrder(9004L, alice.userId(), new BigDecimal("128.00"));
+        ResponseEntity<JsonNode> pending = post(alice.token(), "/api/v1/order/9004/refund");
+        assertEquals(HttpStatus.CONFLICT, pending.getStatusCode());
+        assertEquals(40903, pending.getBody().path("code").asInt());
+    }
+
     private HttpHeaders bearer(String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
@@ -258,6 +333,12 @@ class OrderActionTest {
         Integer value = jdbc.queryForObject(
                 "SELECT sold FROM tb_voucher WHERE id = ?", Integer.class, voucherId);
         return value == null ? -1 : value;
+    }
+
+    private void markPaid(Long orderId) {
+        jdbc.update("UPDATE tb_voucher_order SET status = 2, pay_time = ?, verify_code = ? "
+                        + "WHERE id = ?",
+                LocalDateTime.now(), "TEST" + orderId, orderId);
     }
 
     private void insertOrder(Long orderId, Long userId, BigDecimal amount) {

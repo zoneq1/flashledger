@@ -497,7 +497,7 @@ export const api = {
     },
 
     refundOrder(orderId) {
-        return notImplemented(`POST /api/v1/order/${orderId}/refund`);
+        return request(`/order/${encodeURIComponent(orderId)}/refund`, { method: 'POST' });
     },
 
     verify(payload) {

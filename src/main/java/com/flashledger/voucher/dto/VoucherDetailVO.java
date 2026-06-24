@@ -21,6 +21,7 @@ public record VoucherDetailVO(
         LocalDateTime endTime,
         String tag,
         String cover,
-        String notice
+        String notice,
+        Integer type
 ) {
 }

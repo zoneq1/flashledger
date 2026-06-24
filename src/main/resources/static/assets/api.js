@@ -477,6 +477,17 @@ export const api = {
         return request(`/seckill/${encodeURIComponent(voucherId)}`, { method: 'POST', idempotent: true });
     },
 
+    createOrder(voucherId) {
+        if (USE_MOCK) {
+            return notImplemented(`POST /api/v1/order`);
+        }
+        return request('/order', {
+            method: 'POST',
+            body: { voucherId },
+            idempotent: true
+        });
+    },
+
     payOrder(orderId) {
         return request(`/order/${encodeURIComponent(orderId)}/pay`, { method: 'POST' });
     },

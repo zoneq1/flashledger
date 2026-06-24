@@ -20,6 +20,7 @@ public record VoucherVO(
         LocalDateTime beginTime,
         LocalDateTime endTime,
         String tag,
-        String cover
+        String cover,
+        Integer type
 ) {
 }

@@ -2,7 +2,9 @@ package com.flashledger.order.service;
 
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.mapper.VoucherOrderMapper;
+import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
+import com.flashledger.voucher.mapper.VoucherMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -31,15 +33,18 @@ public class TimeoutService {
 
     private final VoucherOrderMapper orderMapper;
     private final SeckillVoucherMapper seckillVoucherMapper;
+    private final VoucherMapper voucherMapper;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
 
     public TimeoutService(VoucherOrderMapper orderMapper,
                           SeckillVoucherMapper seckillVoucherMapper,
+                          VoucherMapper voucherMapper,
                           StringRedisTemplate redis,
                           TransactionTemplate transactionTemplate) {
         this.orderMapper = orderMapper;
         this.seckillVoucherMapper = seckillVoucherMapper;
+        this.voucherMapper = voucherMapper;
         this.redis = redis;
         this.transactionTemplate = transactionTemplate;
     }
@@ -59,12 +64,17 @@ public class TimeoutService {
             return CancelOutcome.NOT_CANCELABLE;
         }
 
+        Voucher voucher = voucherMapper.selectById(order.getVoucherId());
+        boolean ordinary = voucher != null && Integer.valueOf(0).equals(voucher.getType());
+
         Boolean canceled = transactionTemplate.execute(status -> {
             int rows = orderMapper.cancelIfUnpaid(orderId, LocalDateTime.now());
             if (rows == 0) {
                 return Boolean.FALSE;
             }
-            int restored = seckillVoucherMapper.restoreStock(order.getVoucherId());
+            int restored = ordinary
+                    ? voucherMapper.restoreStock(order.getVoucherId())
+                    : seckillVoucherMapper.restoreStock(order.getVoucherId());
             if (restored == 0) {
                 throw new IllegalStateException("取消回补库存失败，voucherId=" + order.getVoucherId());
             }
@@ -79,22 +89,24 @@ public class TimeoutService {
             return CancelOutcome.NOT_CANCELABLE;
         }
 
-        // DB 已提交，Redis 只是可重建的缓存/台账；失败不回滚，记录后可人工核对
-        try {
-            redis.execute(
-                    TIMEOUT_SCRIPT,
-                    List.of(
-                            "seckill:stock:" + order.getVoucherId(),
-                            "seckill:pend:" + order.getVoucherId(),
-                            "seckill:retry:" + order.getVoucherId(),
-                            "seckill:order:meta:" + orderId,
-                            "seckill:order:" + order.getVoucherId()),
-                    String.valueOf(order.getUserId()),
-                    String.valueOf(orderId),
-                    String.valueOf(order.getVoucherId()));
-        } catch (Exception e) {
-            log.error("超时取消后 Redis 回补失败 orderId={} voucherId={}",
-                    orderId, order.getVoucherId(), e);
+        // DB 已提交：普通券没有 Redis 台账；秒杀券才回补 Redis，失败不回滚
+        if (!ordinary) {
+            try {
+                redis.execute(
+                        TIMEOUT_SCRIPT,
+                        List.of(
+                                "seckill:stock:" + order.getVoucherId(),
+                                "seckill:pend:" + order.getVoucherId(),
+                                "seckill:retry:" + order.getVoucherId(),
+                                "seckill:order:meta:" + orderId,
+                                "seckill:order:" + order.getVoucherId()),
+                        String.valueOf(order.getUserId()),
+                        String.valueOf(orderId),
+                        String.valueOf(order.getVoucherId()));
+            } catch (Exception e) {
+                log.error("超时取消后 Redis 回补失败 orderId={} voucherId={}",
+                        orderId, order.getVoucherId(), e);
+            }
         }
 
         log.info("订单取消完成 orderId={} voucherId={}", orderId, order.getVoucherId());

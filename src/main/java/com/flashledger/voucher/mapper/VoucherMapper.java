@@ -6,6 +6,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
 
+import java.time.LocalDateTime;
+
 /**
  * 代金券 Mapper。
  */
@@ -17,4 +19,20 @@ public interface VoucherMapper extends BaseMapper<Voucher> {
      */
     @Update("UPDATE tb_voucher SET status = #{status} WHERE id = #{id}")
     int updateStatus(@Param("id") Long id, @Param("status") int status);
+
+    /**
+     * 普通券扣库存：条件更新保证不超卖，校验类型、状态与活动时间。
+     */
+    @Update("UPDATE tb_voucher SET stock = stock - 1, sold = sold + 1 "
+            + "WHERE id = #{id} AND type = 0 AND status = 1 AND stock > 0 "
+            + "AND begin_time <= #{now} AND end_time > #{now}")
+    int decreaseStock(@Param("id") Long id,
+                      @Param("now") LocalDateTime now);
+
+    /**
+     * 普通券取消回补库存。
+     */
+    @Update("UPDATE tb_voucher SET stock = stock + 1, sold = sold - 1 "
+            + "WHERE id = #{id} AND type = 0 AND sold > 0")
+    int restoreStock(@Param("id") Long id);
 }

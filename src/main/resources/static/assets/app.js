@@ -476,11 +476,12 @@ function voucherTemplate(voucher, shop) {
     const notStarted = Number.isFinite(begin) && begin > current;
     const ended = Number.isFinite(end) && end <= current;
     const soldOut = Number(voucher.stock) <= 0;
+    const isSeckill = Number(voucher.type) === 1;
 
-    let buttonText = '立即抢购';
+    let buttonText = isSeckill ? '立即抢购' : '立即下单';
     let disabled = false;
     if (soldOut) {
-        buttonText = '已抢光';
+        buttonText = '已售罄';
         disabled = true;
     } else if (ended) {
         buttonText = '已结束';
@@ -554,10 +555,10 @@ function voucherTemplate(voucher, shop) {
                 <div class="buy-row">
                     <button class="btn btn-primary"
                             type="button"
-                            data-action="seckill"
+                            data-action="${isSeckill ? 'seckill' : 'order'}"
                             data-id="${esc(voucher.id)}"
                             ${disabled ? 'disabled' : ''}>${buttonText}</button>
-                    <span class="muted small">${disabled ? '当前不可抢，按钮已置灰。' : '真实接口：成功后进入订单排队。'}</span>
+                    <span class="muted small">${disabled ? '当前不可购买，按钮已置灰。' : (isSeckill ? '真实接口：成功后进入订单排队。' : '真实接口：下单后 30 分钟内完成支付。')}</span>
                 </div>
 
                 <div class="notice">${esc(voucher.notice)}</div>
@@ -1190,6 +1191,22 @@ async function handleSeckill(voucherId) {
     }
 }
 
+async function handleOrder(voucherId) {
+    try {
+        const result = await api.createOrder(voucherId);
+        const orderId = result && result.orderId ? String(result.orderId) : '';
+        showToast(result && result.duplicated ? '已有未完成订单，打开原订单' : '下单成功', 'success');
+        location.hash = orderId
+            ? `#/orders?open=${encodeURIComponent(orderId)}`
+            : '#/orders';
+    } catch (error) {
+        if (handleAuthError(error)) {
+            return;
+        }
+        showToast(error.message || '下单失败', 'error');
+    }
+}
+
 async function handleWrite(fn, successMessage) {
     try {
         await fn();
@@ -1277,6 +1294,11 @@ document.addEventListener('click', (event) => {
 
     if (action === 'seckill') {
         handleSeckill(target.dataset.id);
+        return;
+    }
+
+    if (action === 'order') {
+        handleOrder(target.dataset.id);
         return;
     }
 

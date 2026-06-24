@@ -86,8 +86,9 @@ class CatalogApiTest {
         assertEquals("西溪湿地·摇橹船", shops.path("data").get(0).path("name").asText());
 
         JsonNode vouchers = get("/api/v1/voucher/list?shopId=1", token);
-        assertEquals(2, vouchers.path("data").size());
+        assertEquals(4, vouchers.path("data").size());
         assertEquals("限时秒杀", vouchers.path("data").get(0).path("tag").asText());
+        assertEquals(1, vouchers.path("data").get(0).path("type").asInt());
         assertEquals("cover-1", vouchers.path("data").get(0).path("cover").asText());
 
         JsonNode detail = get("/api/v1/voucher/1", token);

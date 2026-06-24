@@ -3,6 +3,7 @@ package com.flashledger.order;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flashledger.infra.mq.OrderProducer;
 import com.flashledger.infra.mq.TimeoutProducer;
+import com.flashledger.order.service.TimeoutService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 
 /**
  * W2 订单动作集成测试：模拟支付、主动取消、幂等与并发裁决。
@@ -80,6 +82,8 @@ class OrderActionTest {
     private JdbcTemplate jdbc;
     @Autowired
     private StringRedisTemplate redis;
+    @Autowired
+    private TimeoutService timeoutService;
 
     @BeforeEach
     void prepare() {
@@ -166,6 +170,94 @@ class OrderActionTest {
         ResponseEntity<JsonNode> otherCancel = post(bob.token(), "/api/v1/order/9002/cancel");
         assertEquals(HttpStatus.FORBIDDEN, otherCancel.getStatusCode());
         assertEquals(40300, otherCancel.getBody().path("code").asInt());
+    }
+
+    @Test
+    void ordinaryVoucherOrderFlow() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE tb_voucher SET stock = 100, sold = 12, status = 1, type = 0, "
+                        + "begin_time = ?, end_time = ? WHERE id = 5",
+                now.minusHours(1), now.plusDays(1));
+
+        Login alice = login("13900000031");
+        ResponseEntity<JsonNode> created = postJson(alice.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        assertEquals(HttpStatus.OK, created.getStatusCode());
+        assertEquals(0, created.getBody().path("code").asInt());
+        String orderId = created.getBody().path("data").path("orderId").asText();
+        assertFalse(orderId.isBlank());
+        assertFalse(created.getBody().path("data").path("duplicated").asBoolean());
+        assertEquals(99, ordinaryStock(5));
+        assertEquals(13, ordinarySold(5));
+
+        verify(timeoutProducer).send(Long.valueOf(orderId));
+
+        ResponseEntity<JsonNode> again = postJson(alice.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        assertEquals(HttpStatus.OK, again.getStatusCode());
+        assertEquals(orderId, again.getBody().path("data").path("orderId").asText());
+        assertTrue(again.getBody().path("data").path("duplicated").asBoolean());
+        assertEquals(99, ordinaryStock(5));
+        assertEquals(13, ordinarySold(5));
+
+        ResponseEntity<JsonNode> detail = rest.exchange(
+                "/api/v1/order/" + orderId, HttpMethod.GET,
+                new HttpEntity<>(bearer(alice.token())), JsonNode.class);
+        assertEquals("PENDING", detail.getBody().path("data").path("status").asText());
+
+        ResponseEntity<JsonNode> canceled = post(alice.token(), "/api/v1/order/" + orderId + "/cancel");
+        assertEquals(HttpStatus.OK, canceled.getStatusCode());
+        assertEquals("CANCELLED", canceled.getBody().path("data").path("status").asText());
+        assertEquals(100, ordinaryStock(5));
+        assertEquals(12, ordinarySold(5));
+
+        // 秒杀券不能走普通下单
+        ResponseEntity<JsonNode> wrongType = postJson(alice.token(), "/api/v1/order",
+                Map.of("voucherId", 1));
+        assertEquals(HttpStatus.CONFLICT, wrongType.getStatusCode());
+        assertEquals(40903, wrongType.getBody().path("code").asInt());
+
+        // 库存不足
+        jdbc.update("UPDATE tb_voucher SET stock = 0, sold = 112 WHERE id = 5");
+        Login bob = login("13900000032");
+        ResponseEntity<JsonNode> soldOut = postJson(bob.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        assertEquals(HttpStatus.CONFLICT, soldOut.getStatusCode());
+        assertEquals(40902, soldOut.getBody().path("code").asInt());
+
+        // 超时关单：直接调用 TimeoutService，验证普通券库存回补
+        jdbc.update("UPDATE tb_voucher SET stock = 100, sold = 12 WHERE id = 5");
+        ResponseEntity<JsonNode> pending = postJson(bob.token(), "/api/v1/order",
+                Map.of("voucherId", 5));
+        Long timeoutOrderId = Long.valueOf(pending.getBody().path("data").path("orderId").asText());
+        timeoutService.cancel(timeoutOrderId);
+        assertEquals(4, orderStatus(timeoutOrderId));
+        assertEquals(100, ordinaryStock(5));
+        assertEquals(12, ordinarySold(5));
+    }
+
+    private HttpHeaders bearer(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return headers;
+    }
+
+    private ResponseEntity<JsonNode> postJson(String token, String path, Object body) {
+        HttpHeaders headers = bearer(token);
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        return rest.exchange(path, HttpMethod.POST, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private int ordinaryStock(long voucherId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT stock FROM tb_voucher WHERE id = ?", Integer.class, voucherId);
+        return value == null ? -1 : value;
+    }
+
+    private int ordinarySold(long voucherId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT sold FROM tb_voucher WHERE id = ?", Integer.class, voucherId);
+        return value == null ? -1 : value;
     }
 
     private void insertOrder(Long orderId, Long userId, BigDecimal amount) {

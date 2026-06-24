@@ -1,12 +1,17 @@
 package com.flashledger.order.controller;
 
 import com.flashledger.common.Result;
+import com.flashledger.order.dto.CreateOrderRequest;
+import com.flashledger.order.dto.OrderCreateVO;
 import com.flashledger.order.dto.OrderPageVO;
 import com.flashledger.order.dto.OrderVO;
+import com.flashledger.order.service.OrdinaryOrderService;
 import com.flashledger.order.service.OrderService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,9 +24,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
 
     private final OrderService orderService;
+    private final OrdinaryOrderService ordinaryOrderService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService,
+                           OrdinaryOrderService ordinaryOrderService) {
         this.orderService = orderService;
+        this.ordinaryOrderService = ordinaryOrderService;
+    }
+
+    @PostMapping
+    public Result<OrderCreateVO> create(@Valid @RequestBody CreateOrderRequest request) {
+        return Result.ok(ordinaryOrderService.create(request.voucherId()));
     }
 
     @GetMapping("/page")

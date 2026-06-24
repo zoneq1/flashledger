@@ -66,13 +66,13 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1 建表 + V2 演示数据 + V3 角色 + V4 修正管理员 + V5 取消时间 + V6 对账快照 + V7 取消后重抢
-        assertThat(migrations).isEqualTo(7);
+        // V1..V7 + V8 普通券库存
+        assertThat(migrations).isEqualTo(8);
     }
 
     @Test
     void hasRequiredColumns() {
-        assertThat(columns("tb_voucher")).contains("begin_time", "end_time");
+        assertThat(columns("tb_voucher")).contains("begin_time", "end_time", "stock", "sold", "type");
         assertThat(columns("tb_voucher_order"))
                 .contains("amount", "verify_code", "request_id", "status", "cancel_time", "active_key");
         assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
@@ -80,6 +80,9 @@ class FlywayMigrationTest {
                 "voucher_id", "stat_time", "init_stock", "db_sold", "redis_stock",
                 "in_flight", "diff", "diff_type", "detail");
         assertThat(columns("tb_user")).contains("role");
+        Integer ordinary = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tb_voucher WHERE type = 0 AND stock > 0", Integer.class);
+        assertThat(ordinary).isEqualTo(3);
         Integer adminRole = jdbc.queryForObject(
                 "SELECT role FROM tb_user WHERE phone = '13900000000'", Integer.class);
         assertThat(adminRole).isEqualTo(1);

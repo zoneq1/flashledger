@@ -11,6 +11,8 @@ import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.dto.TimeoutMessage;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.seckill.dto.SeckillResponse;
+import com.flashledger.voucher.domain.Voucher;
+import com.flashledger.voucher.mapper.VoucherMapper;
 import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +42,7 @@ public class SeckillService {
     }
 
     private final SeckillActivityCache activityCache;
+    private final VoucherMapper voucherMapper;
     private final RedisIdWorker idWorker;
     private final StringRedisTemplate redis;
     private final OrderProducer orderProducer;
@@ -48,6 +51,7 @@ public class SeckillService {
     private final OrderMetrics metrics;
 
     public SeckillService(SeckillActivityCache activityCache,
+                          VoucherMapper voucherMapper,
                           RedisIdWorker idWorker,
                           StringRedisTemplate redis,
                           OrderProducer orderProducer,
@@ -55,6 +59,7 @@ public class SeckillService {
                           VoucherOrderMapper orderMapper,
                           OrderMetrics metrics) {
         this.activityCache = activityCache;
+        this.voucherMapper = voucherMapper;
         this.idWorker = idWorker;
         this.redis = redis;
         this.orderProducer = orderProducer;
@@ -85,6 +90,10 @@ public class SeckillService {
     private SeckillResponse doSeckill(Long voucherId, Long userId) {
         SeckillActivity activity = activityCache.get(voucherId);
         if (activity == null) {
+            Voucher voucher = voucherMapper.selectById(voucherId);
+            if (voucher != null && Integer.valueOf(0).equals(voucher.getType())) {
+                throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "普通券请走下单接口");
+            }
             throw new BizException(ResultCode.NOT_FOUND, "券不存在或不是秒杀券");
         }
 

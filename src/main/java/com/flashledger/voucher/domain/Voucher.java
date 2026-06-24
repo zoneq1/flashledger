@@ -22,6 +22,8 @@ public class Voucher {
     private BigDecimal payValue;
     private BigDecimal actualValue;
     private Integer type;
+    private Integer stock;
+    private Integer sold;
     private Integer status;
     private LocalDateTime beginTime;
     private LocalDateTime endTime;
@@ -90,6 +92,22 @@ public class Voucher {
 
     public void setType(Integer type) {
         this.type = type;
+    }
+
+    public Integer getStock() {
+        return stock;
+    }
+
+    public void setStock(Integer stock) {
+        this.stock = stock;
+    }
+
+    public Integer getSold() {
+        return sold;
+    }
+
+    public void setSold(Integer sold) {
+        this.sold = sold;
     }
 
     public Integer getStatus() {

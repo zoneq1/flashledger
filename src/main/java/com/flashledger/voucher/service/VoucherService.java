@@ -95,13 +95,14 @@ public class VoucherService {
                 voucher.getSubTitle(),
                 voucher.getPayValue(),
                 voucher.getActualValue(),
-                stockOf(seckill),
-                totalOf(seckill),
-                soldOf(seckill),
+                stockOf(voucher, seckill),
+                totalOf(voucher, seckill),
+                soldOf(voucher, seckill),
                 voucher.getBeginTime(),
                 voucher.getEndTime(),
                 tagOf(voucher),
-                coverOf(voucher));
+                coverOf(voucher),
+                voucher.getType());
     }
 
     private VoucherDetailVO toDetail(Voucher voucher, Shop shop, SeckillVoucher seckill) {
@@ -113,14 +114,15 @@ public class VoucherService {
                 voucher.getSubTitle(),
                 voucher.getPayValue(),
                 voucher.getActualValue(),
-                stockOf(seckill),
-                totalOf(seckill),
-                soldOf(seckill),
+                stockOf(voucher, seckill),
+                totalOf(voucher, seckill),
+                soldOf(voucher, seckill),
                 voucher.getBeginTime(),
                 voucher.getEndTime(),
                 tagOf(voucher),
                 coverOf(voucher),
-                voucher.getRules());
+                voucher.getRules(),
+                voucher.getType());
     }
 
     private String tagOf(Voucher voucher) {
@@ -131,15 +133,32 @@ public class VoucherService {
         return "cover-" + ((voucher.getId() - 1) % 4 + 1);
     }
 
-    private Integer stockOf(SeckillVoucher seckill) {
-        return seckill == null || seckill.getStock() == null ? 0 : seckill.getStock();
+    private Integer stockOf(Voucher voucher, SeckillVoucher seckill) {
+        if (isOrdinary(voucher)) {
+            return valueOf(voucher.getStock());
+        }
+        return seckill == null ? 0 : valueOf(seckill.getStock());
     }
 
-    private Integer totalOf(SeckillVoucher seckill) {
-        return seckill == null || seckill.getInitStock() == null ? 0 : seckill.getInitStock();
+    private Integer totalOf(Voucher voucher, SeckillVoucher seckill) {
+        if (isOrdinary(voucher)) {
+            return valueOf(voucher.getStock()) + valueOf(voucher.getSold());
+        }
+        return seckill == null ? 0 : valueOf(seckill.getInitStock());
     }
 
-    private Integer soldOf(SeckillVoucher seckill) {
-        return seckill == null || seckill.getSold() == null ? 0 : seckill.getSold();
+    private Integer soldOf(Voucher voucher, SeckillVoucher seckill) {
+        if (isOrdinary(voucher)) {
+            return valueOf(voucher.getSold());
+        }
+        return seckill == null ? 0 : valueOf(seckill.getSold());
+    }
+
+    private boolean isOrdinary(Voucher voucher) {
+        return Integer.valueOf(0).equals(voucher.getType());
+    }
+
+    private int valueOf(Integer value) {
+        return value == null ? 0 : value;
     }
 }

@@ -6,3 +6,4 @@ logs/
 .env
 application-local.yml
 .DS_Store
+frontend/node_modules/

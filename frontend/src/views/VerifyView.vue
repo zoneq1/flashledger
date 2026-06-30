@@ -1,0 +1,301 @@
+<script setup>
+import { ref } from 'vue';
+import { api } from '../lib/api';
+import { notify } from '../lib/ui';
+
+const code = ref('');
+const error = ref('');
+const busy = ref(false);
+
+async function submit() {
+    error.value = '';
+    const normalized = code.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{12}$/.test(normalized)) {
+        error.value = '请输入 12 位核销码';
+        return;
+    }
+    busy.value = true;
+    try {
+        const result = await api.verify({ code: normalized });
+        notify(result?.message || '核销成功', 'success');
+        code.value = '';
+    } catch (err) {
+        error.value = err.message || '核销失败';
+    } finally {
+        busy.value = false;
+    }
+}
+</script>
+
+<template>
+    <div class="verify-page">
+        <header class="verify-head">
+            <p class="kicker">VERIFY DESK / 03</p>
+            <h1>把票交回柜台，<br><em>让它完成一次履约。</em></h1>
+            <p class="lede">
+                核销台面向商户。输入 12 位核销码，服务端会校验状态机与归属；
+                当前接口在 W4 接入，页面不会伪造成功。
+            </p>
+        </header>
+
+        <div class="verify-grid">
+            <form class="verify-form" @submit.prevent="submit">
+                <div class="form-head">
+                    <span class="kicker">CHECK-IN / 核销码</span>
+                    <span class="desk-status">接口未接入</span>
+                </div>
+
+                <label class="code-field">
+                    <span>12 位核销码</span>
+                    <input
+                        v-model="code"
+                        name="verifyCode"
+                        inputmode="text"
+                        maxlength="12"
+                        autocomplete="one-time-code"
+                        placeholder="000000000000"
+                        aria-describedby="verify-help"
+                    >
+                </label>
+
+                <p id="verify-help" class="code-help">
+                    核销码在支付成功后生成；演示环境不会真的核销。
+                </p>
+
+                <p v-if="error" class="verify-error" role="alert">{{ error }}</p>
+
+                <button class="btn btn-primary btn-block verify-submit" type="submit" :disabled="busy">
+                    {{ busy ? '校验中…' : '提交核销' }}
+                </button>
+
+                <div class="form-foot">
+                    <span>POST /api/v1/verify</span>
+                    <span class="num">W4</span>
+                </div>
+            </form>
+
+            <aside class="verify-manual">
+                <span class="kicker">MANUAL / 核销口径</span>
+                <ol>
+                    <li>
+                        <span class="num">01</span>
+                        <div>
+                            <strong>先验状态</strong>
+                            <p>只有已支付（PAID）的订单允许核销；已核销、已取消、退款中都会被拒绝。</p>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="num">02</span>
+                        <div>
+                            <strong>再验归属</strong>
+                            <p>核销请求必须带商户身份，券与店铺不匹配时返回 40303。</p>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="num">03</span>
+                        <div>
+                            <strong>最后落章</strong>
+                            <p>CAS 2→3 成功后才算核销；重复提交不会重复扣减，也不会二次盖章。</p>
+                        </div>
+                    </li>
+                </ol>
+
+                <div class="manual-note">
+                    当前是演示壳：核销与后台接口返回“待接入”，
+                    以免把未实现的能力伪装成已完成。
+                </div>
+            </aside>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+.verify-page {
+    animation: page-in 380ms var(--ease);
+}
+
+.verify-head {
+    max-width: 760px;
+    padding-bottom: 30px;
+    border-bottom: 1px solid var(--line-strong);
+}
+
+.verify-head h1 {
+    margin-top: 14px;
+    font-size: clamp(38px, 5vw, 66px);
+    line-height: 1.04;
+}
+
+.verify-head h1 em {
+    color: var(--cobalt);
+    font-style: normal;
+}
+
+.verify-head .lede {
+    margin-top: 18px;
+}
+
+.verify-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.66fr);
+    gap: clamp(30px, 6vw, 80px);
+    align-items: start;
+    margin-top: 42px;
+}
+
+.verify-form {
+    max-width: 520px;
+    padding: 24px;
+    border: 1px solid var(--line-strong);
+    background: var(--paper-2);
+}
+
+.form-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+.desk-status {
+    color: var(--stamp);
+    font-family: var(--font-num);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+}
+
+.code-field {
+    display: block;
+    margin-top: 24px;
+}
+
+.code-field span {
+    color: var(--ink-3);
+    font-size: 11px;
+}
+
+.code-field input {
+    display: block;
+    width: 100%;
+    height: 76px;
+    margin-top: 8px;
+    padding: 0 18px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-num);
+    font-size: 26px;
+    letter-spacing: 0.18em;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.code-field input:focus {
+    border-color: var(--cobalt);
+    outline: 1px solid var(--cobalt);
+    outline-offset: 0;
+}
+
+.code-help {
+    margin-top: 9px;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.verify-error {
+    margin-top: 14px;
+    padding: 9px 12px;
+    border-left: 3px solid var(--stamp);
+    background: rgba(192, 57, 43, 0.07);
+    color: var(--stamp);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.verify-submit {
+    min-height: 50px;
+    margin-top: 20px;
+}
+
+.form-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-3);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+}
+
+.verify-manual {
+    padding-top: 4px;
+}
+
+.verify-manual ol {
+    display: grid;
+    gap: 0;
+    margin-top: 18px;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line-strong);
+}
+
+.verify-manual li {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.verify-manual li .num {
+    color: var(--cobalt);
+    font-size: 11px;
+}
+
+.verify-manual strong {
+    font-size: 13px;
+}
+
+.verify-manual li p {
+    margin-top: 4px;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.manual-note {
+    margin-top: 20px;
+    padding: 13px 14px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+    .verify-grid {
+        grid-template-columns: 1fr;
+        gap: 34px;
+    }
+
+    .verify-form {
+        max-width: none;
+    }
+}
+
+@media (max-width: 520px) {
+    .verify-form {
+        padding: 18px;
+    }
+
+    .code-field input {
+        height: 64px;
+        font-size: 30px;
+    }
+}
+</style>

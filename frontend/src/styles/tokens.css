@@ -1,0 +1,20 @@
+:root {
+    --paper: #e7eee8;
+    --paper-2: #f6f9f4;
+    --paper-3: #dce7df;
+    --ink: #10201c;
+    --ink-2: #40564f;
+    --ink-3: #71847c;
+    --cobalt: #2036c8;
+    --cobalt-light: #aab5ff;
+    --cobalt-wash: rgba(32, 54, 200, 0.08);
+    --stamp: #c0392b;
+    --ochre: #96631f;
+    --line: rgba(16, 32, 28, 0.16);
+    --line-strong: rgba(16, 32, 28, 0.42);
+    --font-display: "Songti SC", "STSong", "SimSun", serif;
+    --font-body: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-num: "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+    --spine: 76px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}

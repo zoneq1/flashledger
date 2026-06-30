@@ -1,0 +1,154 @@
+const BASE = '/api/v1';
+const TOKEN_KEY = 'fl_token';
+
+const ORDER_STATUS_CODES = {
+    PENDING: 1,
+    PAID: 2,
+    USED: 3,
+    VERIFIED: 3,
+    CANCELLED: 4,
+    REFUND: 5,
+    REFUNDING: 5,
+    REFUNDED: 6
+};
+
+export class ApiError extends Error {
+    constructor(code, message, traceId = '') {
+        super(message);
+        this.name = 'ApiError';
+        this.code = code;
+        this.traceId = traceId;
+    }
+}
+
+function newRequestId() {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+        return globalThis.crypto.randomUUID();
+    }
+    return `rid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+async function request(path, { method = 'GET', body, auth = true, idempotent = false } = {}) {
+    const headers = { Accept: 'application/json' };
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+    }
+    if (auth) {
+        const token = localStorage.getItem(TOKEN_KEY);
+        if (token) {
+            headers.Authorization = token;
+        }
+    }
+    if (idempotent) {
+        headers['X-Request-Id'] = newRequestId();
+    }
+
+    let response;
+    try {
+        response = await fetch(BASE + path, {
+            method,
+            headers,
+            body: body === undefined ? undefined : JSON.stringify(body)
+        });
+    } catch (error) {
+        throw new ApiError(50000, `网络异常：${error.message}`);
+    }
+
+    let payload = null;
+    try {
+        payload = await response.json();
+    } catch {
+        // 非 JSON 响应交给 HTTP 状态处理
+    }
+
+    if (!response.ok || !payload || payload.code !== 0) {
+        const code = payload && typeof payload.code === 'number' ? payload.code : response.status;
+        const message = payload && payload.msg ? payload.msg : `HTTP ${response.status}`;
+        if (response.status === 401 || code === 40100) {
+            window.dispatchEvent(new Event('fl:unauthorized'));
+        }
+        throw new ApiError(code, message, (payload && payload.traceId) || response.headers.get('X-Trace-Id') || '');
+    }
+    return payload.data;
+}
+
+function notImplemented(label) {
+    return Promise.reject(new ApiError(50000, `演示壳：${label} 待接入`));
+}
+
+export const api = {
+    login(payload) {
+        return request('/auth/login', { method: 'POST', body: payload, auth: false });
+    },
+
+    listShops() {
+        return request('/shop/list').then((list) => (list || []).map((shop) => ({
+            ...shop,
+            short: shop.shortName,
+            desc: shop.description
+        })));
+    },
+
+    listVouchers(shopId) {
+        const query = shopId === undefined || shopId === null || shopId === ''
+            ? ''
+            : `?shopId=${encodeURIComponent(shopId)}`;
+        return request(`/voucher/list${query}`);
+    },
+
+    getVoucher(id) {
+        return request(`/voucher/${encodeURIComponent(id)}`);
+    },
+
+    listOrders(status) {
+        const code = ORDER_STATUS_CODES[status] ?? status;
+        const query = status === undefined || status === null || status === '' || status === 'ALL'
+            ? ''
+            : `&status=${encodeURIComponent(code)}`;
+        return request(`/order/page?page=1&size=50${query}`);
+    },
+
+    getOrder(orderId) {
+        return request(`/order/${encodeURIComponent(orderId)}`);
+    },
+
+    seckill(voucherId) {
+        return request(`/seckill/${encodeURIComponent(voucherId)}`, { method: 'POST', idempotent: true });
+    },
+
+    createOrder(voucherId) {
+        return request('/order', {
+            method: 'POST',
+            body: { voucherId },
+            idempotent: true
+        });
+    },
+
+    payOrder(orderId) {
+        return request(`/order/${encodeURIComponent(orderId)}/pay`, { method: 'POST' });
+    },
+
+    cancelOrder(orderId) {
+        return request(`/order/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
+    },
+
+    refundOrder(orderId) {
+        return request(`/order/${encodeURIComponent(orderId)}/refund`, { method: 'POST' });
+    },
+
+    getSettlement() {
+        return notImplemented('GET /api/v1/admin/settlement/daily');
+    },
+
+    getReconcileDiff() {
+        return notImplemented('GET /api/v1/admin/reconcile/diff');
+    },
+
+    listPublish() {
+        return notImplemented('GET /api/v1/admin/voucher/list');
+    },
+
+    verify(payload) {
+        return notImplemented('POST /api/v1/verify');
+    }
+};

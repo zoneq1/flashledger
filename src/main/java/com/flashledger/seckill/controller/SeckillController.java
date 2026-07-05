@@ -1,6 +1,7 @@
 package com.flashledger.seckill.controller;
 
 import com.flashledger.common.Result;
+import com.flashledger.infra.ratelimit.RateLimit;
 import com.flashledger.infra.web.AuthContext;
 import com.flashledger.seckill.dto.SeckillResponse;
 import com.flashledger.seckill.service.SeckillService;
@@ -22,6 +23,7 @@ public class SeckillController {
         this.seckillService = seckillService;
     }
 
+    @RateLimit(scene = "seckill")
     @PostMapping("/{voucherId}")
     public Result<SeckillResponse> seckill(@PathVariable Long voucherId) {
         return Result.ok(seckillService.seckill(voucherId, AuthContext.getUserId()));

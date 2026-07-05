@@ -44,6 +44,26 @@ public class OrderMetrics {
         }
         counter("fl_timeout_cancel_scan_total", "hit", "true");
         counter("fl_timeout_cancel_scan_total", "hit", "false");
+        for (String dimension : List.of("user", "ip")) {
+            counter("fl_ratelimit_rejected_total", "dimension", dimension);
+        }
+        for (String result : List.of("allowed", "rejected")) {
+            counter("fl_ratelimit_requests_total", "result", result);
+        }
+    }
+
+    /**
+     * 限流拒绝次数：dimension=user/ip。
+     */
+    public void rateLimitRejected(String dimension) {
+        counter("fl_ratelimit_rejected_total", "dimension", dimension).increment();
+    }
+
+    /**
+     * 限流请求结果：allowed/rejected，用于算拒绝率。
+     */
+    public void rateLimitRequest(String result) {
+        counter("fl_ratelimit_requests_total", "result", result).increment();
     }
 
     public Timer.Sample startOrder() {

@@ -34,6 +34,17 @@ flashledger:
     token-ttl-minutes: 30
     # W2-A 演示期固定验证码，后续接短信通道时替换
     login-code: "123456"
+  ratelimit:
+    # 总开关；管理端还可通过 Redis key 临时关闭
+    enabled: true
+    # 单用户每秒请求数
+    qps-per-user: 5
+    # 单 IP 每秒请求数
+    qps-per-ip: 20
+    # 滑动窗口长度
+    window-ms: 1000
+    # 管理端开关 key，值为 0 时所有请求放行
+    enabled-key: flashledger:ratelimit:enabled
   rocketmq:
     name-server: 127.0.0.1:9876
     order-topic: fl-order-topic

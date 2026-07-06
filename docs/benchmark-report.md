@@ -3,6 +3,8 @@
 > 日期：2026-12-11
 > 目标：按设计文档 §7.3 / §9 验证 5k QPS、10s、2000 券；C0/C1/C2 对照。
 > 结论先说：**5k QPS 未在本机达成；500 线程下 C1/C2 约 4.2–4.4k QPS，C0 约 2.0k QPS；JMeter 客户端先出现连接异常，P99 不能代表纯服务端延迟。**
+>
+> 后续 W3-D 校准：ramp=2、Tomcat 600、Hikari 40 后，500 线程 C0/C1/C2 为 4,494.2 / 4,919.5 / 4,593.8 QPS，连接异常为 0；5k 仍未达成。详见 [benchmark-calibration.md](benchmark-calibration.md)。
 
 ## 1. 环境与方法
 

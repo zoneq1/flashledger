@@ -42,7 +42,7 @@
           <stringProp name="LoopController.loops">-1</stringProp>
         </elementProp>
         <stringProp name="ThreadGroup.num_threads">${__P(threads,1000)}</stringProp>
-        <stringProp name="ThreadGroup.ramp_time">${__P(ramp,0)}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__P(ramp,2)}</stringProp>
         <boolProp name="ThreadGroup.scheduler">true</boolProp>
         <stringProp name="ThreadGroup.duration">${__P(duration,10)}</stringProp>
         <stringProp name="ThreadGroup.delay">0</stringProp>

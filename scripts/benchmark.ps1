@@ -1,7 +1,7 @@
 ﻿# FlashLedger W3-C 压测脚本（JMeter 5.6.3）
 # 用法：pwsh -File scripts\benchmark.ps1
 # 前置：Docker 四件套已起、App 已构建为 target\flashledger-0.0.1-SNAPSHOT.jar
-param([int]$Threads = 1000, [int]$Duration = 10)
+param([int]$Threads = 300, [int]$Ramp = 2, [int]$Duration = 10)
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -147,9 +147,14 @@ function Get-Metrics {
         }
     }
     [pscustomobject]@{
-        Rows     = if ($sum.ContainsKey('fl_consume_batch_size_sum')) { $sum['fl_consume_batch_size_sum'] } else { 0 }
-        OrderOk  = $orderOk
-        Rejected = if ($sum.ContainsKey('fl_ratelimit_rejected_total')) { $sum['fl_ratelimit_rejected_total'] } else { 0 }
+        Rows          = if ($sum.ContainsKey('fl_consume_batch_size_sum')) { $sum['fl_consume_batch_size_sum'] } else { 0 }
+        OrderOk       = $orderOk
+        Rejected      = if ($sum.ContainsKey('fl_ratelimit_rejected_total')) { $sum['fl_ratelimit_rejected_total'] } else { 0 }
+        BusyThreads   = if ($sum.ContainsKey('tomcat_threads_busy_threads')) { $sum['tomcat_threads_busy_threads'] } else { 0 }
+        MaxThreads    = if ($sum.ContainsKey('tomcat_threads_config_max_threads')) { $sum['tomcat_threads_config_max_threads'] } else { 0 }
+        HikariActive  = if ($sum.ContainsKey('hikaricp_connections_active')) { $sum['hikaricp_connections_active'] } else { 0 }
+        HikariPending = if ($sum.ContainsKey('hikaricp_connections_pending')) { $sum['hikaricp_connections_pending'] } else { 0 }
+        Cpu           = if ($sum.ContainsKey('system_cpu_usage')) { $sum['system_cpu_usage'] } else { 0 }
     }
 }
 
@@ -174,7 +179,7 @@ function Run-Case {
     Remove-Item $html -Recurse -Force -ErrorAction SilentlyContinue
 
     $start = Get-Date
-    & $Jmeter -n -t $Jmx "-Jthreads=$Threads" "-Jduration=$Duration" `
+    & $Jmeter -n -t $Jmx "-Jthreads=$Threads" "-Jramp=$Ramp" "-Jduration=$Duration" `
         -Jjmeter.save.saveservice.output_format=csv -l $jtl -j (Join-Path $OutDir "$Name.jmeter.log") -e -o $html 2>&1 |
         Select-String 'summary|end of run|ERROR|OutOfMemory' | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "JMeter $Name 失败" }
@@ -184,27 +189,35 @@ function Run-Case {
     $startMs = [double](($rows | ForEach-Object { [double]$_.timeStamp } | Measure-Object -Minimum).Minimum)
     $endMs = [double](($rows | ForEach-Object { [double]$_.timeStamp + [double]$_.elapsed } | Measure-Object -Maximum).Maximum)
     $elapsed = [math]::Max(0.001, ($endMs - $startMs) / 1000.0)
-    $times = @($rows | ForEach-Object { [double]$_.elapsed })
-    $ok = @($rows | Where-Object { $_.responseCode -eq '200' }).Count
-    $limited = @($rows | Where-Object { $_.responseCode -eq '429' }).Count
-    $bizFail = @($rows | Where-Object { $_.responseCode -eq '409' }).Count
-    $other = $rows.Count - $ok - $limited - $bizFail
+    $httpRows = @($rows | Where-Object { $_.responseCode -match '^\d{3}$' })
+    $connectErr = $rows.Count - $httpRows.Count
+    $times = @($httpRows | ForEach-Object { [double]$_.elapsed })
+    $ok = @($httpRows | Where-Object { $_.responseCode -eq '200' }).Count
+    $limited = @($httpRows | Where-Object { $_.responseCode -eq '429' }).Count
+    $bizFail = @($httpRows | Where-Object { $_.responseCode -eq '409' }).Count
+    $otherHttp = $httpRows.Count - $ok - $limited - $bizFail
+    $maxMs = if ($times.Count -gt 0) { [math]::Round(($times | Measure-Object -Maximum).Maximum, 1) } else { 0 }
 
     [pscustomobject]@{
-        Case       = $Name
-        Samples    = $rows.Count
-        TPS        = [math]::Round($rows.Count / $elapsed, 1)
-        OK         = $ok
-        Limited429 = $limited
-        Biz409     = $bizFail
-        Other      = $other
-        P50ms      = Get-Percentile $times 0.50
-        P95ms      = Get-Percentile $times 0.95
-        P99ms      = Get-Percentile $times 0.99
-        MaxMs      = [math]::Round(($times | Measure-Object -Maximum).Maximum, 1)
-        DbRows     = [math]::Round($after.Rows - $before.Rows, 0)
-        OrderOk    = [math]::Round($after.OrderOk - $before.OrderOk, 0)
-        RlRejected = [math]::Round($after.Rejected - $before.Rejected, 0)
+        Case          = $Name
+        Samples       = $rows.Count
+        TPS           = [math]::Round($rows.Count / $elapsed, 1)
+        OK            = $ok
+        Limited429    = $limited
+        Biz409        = $bizFail
+        OtherHttp     = $otherHttp
+        ConnectErr    = $connectErr
+        P50ms         = Get-Percentile $times 0.50
+        P95ms         = Get-Percentile $times 0.95
+        P99ms         = Get-Percentile $times 0.99
+        MaxMs         = $maxMs
+        DbRows        = [math]::Round($after.Rows - $before.Rows, 0)
+        OrderOk       = [math]::Round($after.OrderOk - $before.OrderOk, 0)
+        RlRejected    = [math]::Round($after.Rejected - $before.Rejected, 0)
+        BusyThreads   = [math]::Round($after.BusyThreads, 0)
+        MaxThreads    = [math]::Round($after.MaxThreads, 0)
+        HikariPending = [math]::Round($after.HikariPending, 0)
+        Cpu           = [math]::Round($after.Cpu, 2)
     }
 }
 

@@ -8,6 +8,7 @@ import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.common.message.Message;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -27,7 +28,8 @@ public class RocketMqOrderProducer implements OrderProducer {
     private final String tag;
     private final OrderMetrics metrics;
 
-    public RocketMqOrderProducer(org.apache.rocketmq.client.producer.DefaultMQProducer producer,
+    public RocketMqOrderProducer(@Qualifier("orderMqProducer")
+                                 org.apache.rocketmq.client.producer.DefaultMQProducer producer,
                                  ObjectMapper objectMapper,
                                  OrderMetrics metrics,
                                  @Value("${flashledger.rocketmq.order-topic}") String topic,

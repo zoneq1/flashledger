@@ -16,7 +16,9 @@ import org.springframework.context.annotation.Configuration;
         "com.flashledger.shop.mapper",
         "com.flashledger.voucher.mapper",
         "com.flashledger.order.mapper",
-        "com.flashledger.reconcile.mapper"
+        "com.flashledger.reconcile.mapper",
+        "com.flashledger.infra.outbox",
+        "com.flashledger.verify.mapper"
 })
 public class MybatisPlusConfig {
 

@@ -57,6 +57,10 @@ flashledger:
     timeout-consumer-group: fl-timeout-consumer
     producer-group: fl-order-producer
     consumer-group: fl-order-consumer
+    # 核销产生的结算事件 topic 与生产者组；消费者随 W4-C 日结接入
+    settle-topic: fl-settle-topic
+    settle-tag: SETTLE
+    settle-producer-group: fl-settle-producer
     # 消费失败达到上限后 Broker 生成的死信 topic
     dlq-topic: "%DLQ%fl-order-consumer"
     # 死信重放器使用的 pull 消费组

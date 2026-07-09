@@ -2,6 +2,7 @@ package com.flashledger.infra.outbox;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.infra.mq.RefundProducer;
 import com.flashledger.infra.mq.SettleProducer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +15,7 @@ import java.util.List;
 
 /**
  * 本地消息投递器：每 2s 扫描到期消息并投递。
- * <p>本卡只处理 SETTLE，REFUND 由 W4-B 接入。</p>
+ * <p>处理 SETTLE 与 REFUND；STOCK_BACK 由扫描 SQL 排除，仅供运营核对。</p>
  */
 @Component
 @Profile("!test & !smoke")
@@ -23,6 +24,7 @@ public class OutboxPublisher {
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
 
     private static final String BIZ_TYPE_SETTLE = "SETTLE";
+    private static final String BIZ_TYPE_REFUND = "REFUND";
     private static final int BATCH_SIZE = 100;
     private static final int MAX_RETRY = 5;
     /**
@@ -32,13 +34,16 @@ public class OutboxPublisher {
 
     private final OutboxMessageMapper outboxMessageMapper;
     private final SettleProducer settleProducer;
+    private final RefundProducer refundProducer;
     private final ObjectMapper objectMapper;
 
     public OutboxPublisher(OutboxMessageMapper outboxMessageMapper,
                            SettleProducer settleProducer,
+                           RefundProducer refundProducer,
                            ObjectMapper objectMapper) {
         this.outboxMessageMapper = outboxMessageMapper;
         this.settleProducer = settleProducer;
+        this.refundProducer = refundProducer;
         this.objectMapper = objectMapper;
     }
 
@@ -60,16 +65,29 @@ public class OutboxPublisher {
     public void flushOnce() {
         List<OutboxMessage> due = outboxMessageMapper.selectDue(LocalDateTime.now(), BATCH_SIZE);
         for (OutboxMessage message : due) {
-            if (!BIZ_TYPE_SETTLE.equals(message.getBizType())) {
-                // REFUND 等类型由后续卡片接入，本轮跳过且不改变其状态
+            if (!BIZ_TYPE_SETTLE.equals(message.getBizType())
+                    && !BIZ_TYPE_REFUND.equals(message.getBizType())) {
+                // 其它类型暂不投递，跳过且不改变其状态
                 continue;
             }
             try {
-                deliverSettle(message);
+                if (BIZ_TYPE_SETTLE.equals(message.getBizType())) {
+                    deliverSettle(message);
+                } else {
+                    deliverRefund(message);
+                }
                 outboxMessageMapper.markSent(message.getId());
             } catch (Exception e) {
                 handleFailure(message, e);
             }
+        }
+    }
+
+    private void deliverRefund(OutboxMessage message) {
+        Long refundId = Long.valueOf(message.getBizId());
+        boolean ok = refundProducer.send(refundId, message.getPayload());
+        if (!ok) {
+            throw new IllegalStateException("Broker 未确认");
         }
     }
 

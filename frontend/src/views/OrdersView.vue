@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import StatusStamp from '../components/StatusStamp.vue';
 import { api } from '../lib/api';
@@ -30,7 +30,7 @@ const busy = ref(false);
 const drawerOpen = computed(() => Boolean(selected.value));
 const canPay = computed(() => selected.value?.status === 'PENDING');
 const canCancel = computed(() => selected.value?.status === 'PENDING');
-const canRefund = computed(() => selected.value?.status === 'PAID');
+const canRefund = computed(() => ['PAID', 'USED'].includes(selected.value?.status));
 
 async function load() {
     loading.value = true;
@@ -52,6 +52,11 @@ async function load() {
                 }
             }
         }
+        if (selected.value?.status === 'REFUND') {
+            startRefundPolling();
+        } else {
+            stopRefundPolling();
+        }
     } catch (err) {
         error.value = err.message || '订单加载失败';
     } finally {
@@ -62,19 +67,58 @@ async function load() {
 function chooseFilter(value) {
     filter.value = value;
     selected.value = null;
+    stopRefundPolling();
     load();
 }
 
 function openOrder(order) {
     selected.value = order;
     router.replace({ query: { ...route.query, focus: order.orderId } });
+    if (order.status === 'REFUND') {
+        startRefundPolling();
+    } else {
+        stopRefundPolling();
+    }
 }
 
 function closeDrawer() {
     selected.value = null;
+    stopRefundPolling();
     const query = { ...route.query };
     delete query.focus;
     router.replace({ query });
+}
+
+let refundTimer = null;
+
+function stopRefundPolling() {
+    if (refundTimer) {
+        clearInterval(refundTimer);
+        refundTimer = null;
+    }
+}
+
+function startRefundPolling() {
+    stopRefundPolling();
+    refundTimer = setInterval(async () => {
+        if (!selected.value || selected.value.status !== 'REFUND') {
+            stopRefundPolling();
+            return;
+        }
+        try {
+            const latest = await api.getOrder(selected.value.orderId);
+            selected.value = latest;
+            if (latest.status !== 'REFUND') {
+                stopRefundPolling();
+                if (latest.status === 'REFUNDED') {
+                    notify('退款已完成，库存已回补', 'success');
+                }
+                await load();
+            }
+        } catch {
+            // 下一轮继续尝试
+        }
+    }, 3000);
 }
 
 async function refreshSelected() {
@@ -150,7 +194,7 @@ async function refund() {
     }
     const ok = await askConfirm({
         title: '申请退款',
-        message: '确认退款？退款后这张票会回到可售库存。',
+        message: '确认退款？退款将异步处理，处理期间该订单不可核销。',
         confirmText: '确认退款',
         tone: 'danger'
     });
@@ -159,17 +203,25 @@ async function refund() {
     }
     busy.value = true;
     try {
-        selected.value = await api.refundOrder(selected.value.orderId);
-        notify('退款完成，库存已回补', 'success');
-        await load();
+        const result = await api.refundOrder(selected.value.orderId, '用户申请退款');
+        if (result && result.status === 'REFUNDED') {
+            notify('退款已完成，库存已回补', 'success');
+        } else {
+            notify('退款已提交，处理中', 'info');
+        }
+        await refreshSelected();
+        if (selected.value?.status === 'REFUND') {
+            startRefundPolling();
+        }
     } catch (err) {
-        notify(err.message || '退款失败', 'error');
+        notify(err.message || '退款申请失败', 'error');
     } finally {
         busy.value = false;
     }
 }
 
 onMounted(load);
+onBeforeUnmount(stopRefundPolling);
 </script>
 
 <template>
@@ -299,6 +351,9 @@ onMounted(load);
 
                 <p v-if="selected.status === 'PENDING'" class="drawer-note">
                     订单刚提交时可能仍在异步落库，详情稍后重试即可。
+                </p>
+                <p v-if="selected.status === 'REFUND'" class="drawer-note">
+                    退款处理中，页面会自动刷新状态。
                 </p>
 
                 <div class="drawer-actions">

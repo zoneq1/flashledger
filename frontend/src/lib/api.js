@@ -132,8 +132,11 @@ export const api = {
         return request(`/order/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
     },
 
-    refundOrder(orderId) {
-        return request(`/order/${encodeURIComponent(orderId)}/refund`, { method: 'POST' });
+    refundOrder(orderId, reason) {
+        return request(`/order/${encodeURIComponent(orderId)}/refund`, {
+            method: 'POST',
+            body: { reason }
+        });
     },
 
     getSettlement() {

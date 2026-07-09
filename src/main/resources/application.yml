@@ -61,6 +61,11 @@ flashledger:
     settle-topic: fl-settle-topic
     settle-tag: SETTLE
     settle-producer-group: fl-settle-producer
+    # 退款事件 topic、tag、生产者组与消费者组
+    refund-topic: fl-refund-topic
+    refund-tag: REFUND
+    refund-producer-group: fl-refund-producer
+    refund-consumer-group: fl-refund-consumer
     # 消费失败达到上限后 Broker 生成的死信 topic
     dlq-topic: "%DLQ%fl-order-consumer"
     # 死信重放器使用的 pull 消费组

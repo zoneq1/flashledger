@@ -7,7 +7,9 @@ import com.flashledger.order.dto.OrderPageVO;
 import com.flashledger.order.dto.OrderVO;
 import com.flashledger.order.service.OrdinaryOrderService;
 import com.flashledger.order.service.OrderService;
-import com.flashledger.order.service.RefundService;
+import com.flashledger.refund.dto.RefundCreateVO;
+import com.flashledger.refund.dto.RefundRequest;
+import com.flashledger.refund.service.RefundService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,10 +66,11 @@ public class OrderController {
     }
 
     /**
-     * 演示退款：已支付订单同步 2→6，不写退款单。
+     * 申请退款：事务内写退款单、订单 2/3→5、REFUND 本地消息，退款由消费者异步执行。
      */
     @PostMapping("/{orderId}/refund")
-    public Result<OrderVO> refund(@PathVariable Long orderId) {
-        return Result.ok(refundService.refund(orderId));
+    public Result<RefundCreateVO> refund(@PathVariable Long orderId,
+                                         @Valid @RequestBody(required = false) RefundRequest request) {
+        return Result.ok(refundService.refund(orderId, request == null ? null : request.reason()));
     }
 }

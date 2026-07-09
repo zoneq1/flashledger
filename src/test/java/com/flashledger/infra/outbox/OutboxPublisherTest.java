@@ -1,6 +1,7 @@
 package com.flashledger.infra.outbox;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.infra.mq.RefundProducer;
 import com.flashledger.infra.mq.SettleProducer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 本地消息投递单元测试：成功标记、失败退避、达到上限转失败、非 SETTLE 跳过。
+ * 本地消息投递单元测试：成功标记、失败退避、达到上限转失败、REFUND 投递、未知类型跳过。
  */
 @ExtendWith(MockitoExtension.class)
 class OutboxPublisherTest {
@@ -34,12 +35,15 @@ class OutboxPublisherTest {
     private OutboxMessageMapper outboxMessageMapper;
     @Mock
     private SettleProducer settleProducer;
+    @Mock
+    private RefundProducer refundProducer;
 
     private OutboxPublisher publisher;
 
     @BeforeEach
     void setUp() {
-        publisher = new OutboxPublisher(outboxMessageMapper, settleProducer, new ObjectMapper());
+        publisher = new OutboxPublisher(outboxMessageMapper, settleProducer, refundProducer,
+                new ObjectMapper());
     }
 
     @Test
@@ -92,13 +96,50 @@ class OutboxPublisherTest {
     }
 
     @Test
-    void nonSettleMessageIsSkipped() {
-        OutboxMessage message = message(5L, "REFUND", "7005", "{\"shopId\":1}", 0);
+    void refundSentMarksSent() {
+        OutboxMessage message = message(6L, "REFUND", "7005", "{\"refundId\":7005}", 0);
         when(outboxMessageMapper.selectDue(any(), eq(100))).thenReturn(List.of(message));
+        when(refundProducer.send(7005L, message.getPayload())).thenReturn(true);
 
         publisher.flushOnce();
 
         verifyNoInteractions(settleProducer);
+        verify(refundProducer).send(7005L, message.getPayload());
+        verify(outboxMessageMapper).markSent(6L);
+        verify(outboxMessageMapper, never()).markRetry(anyLong(), anyInt(), any(), anyInt());
+    }
+
+    @Test
+    void refundFailureBacksOff() {
+        OutboxMessage message = message(7L, "REFUND", "7006", "{}", 0);
+        when(outboxMessageMapper.selectDue(any(), eq(100))).thenReturn(List.of(message));
+        when(refundProducer.send(7006L, message.getPayload())).thenReturn(false);
+
+        publisher.flushOnce();
+
+        verify(outboxMessageMapper).markRetry(eq(7L), eq(1), any(), eq(0));
+        verify(outboxMessageMapper, never()).markSent(anyLong());
+    }
+
+    @Test
+    void refundInvalidBizIdCountsAsFailure() {
+        OutboxMessage message = message(8L, "REFUND", "not-a-number", "{}", 0);
+        when(outboxMessageMapper.selectDue(any(), eq(100))).thenReturn(List.of(message));
+
+        publisher.flushOnce();
+
+        verifyNoInteractions(refundProducer);
+        verify(outboxMessageMapper).markRetry(eq(8L), eq(1), any(), eq(0));
+    }
+
+    @Test
+    void unknownBizTypeIsSkipped() {
+        OutboxMessage message = message(5L, "STOCK_BACK", "7007", "{}", 0);
+        when(outboxMessageMapper.selectDue(any(), eq(100))).thenReturn(List.of(message));
+
+        publisher.flushOnce();
+
+        verifyNoInteractions(settleProducer, refundProducer);
         verify(outboxMessageMapper, never()).markSent(anyLong());
         verify(outboxMessageMapper, never()).markRetry(anyLong(), anyInt(), any(), anyInt());
     }

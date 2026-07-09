@@ -27,11 +27,11 @@ public interface OutboxMessageMapper {
                      @Param("now") LocalDateTime now);
 
     /**
-     * 查询到期的待投递消息，按主键顺序处理。
+     * 查询到期的待投递消息，按主键顺序处理；STOCK_BACK 仅供运营核对，不参与投递。
      */
     @Select("SELECT id, biz_type, biz_id, payload, status, retry_count, next_retry_time "
             + "FROM tb_local_message "
-            + "WHERE status = 0 AND next_retry_time <= #{now} "
+            + "WHERE status = 0 AND next_retry_time <= #{now} AND biz_type <> 'STOCK_BACK' "
             + "ORDER BY id LIMIT #{limit}")
     List<OutboxMessage> selectDue(@Param("now") LocalDateTime now, @Param("limit") int limit);
 

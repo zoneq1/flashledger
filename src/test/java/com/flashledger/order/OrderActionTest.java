@@ -1,9 +1,12 @@
 package com.flashledger.order;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flashledger.infra.mq.OrderProducer;
 import com.flashledger.infra.mq.TimeoutProducer;
 import com.flashledger.order.service.TimeoutService;
+import com.flashledger.refund.dto.RefundMessage;
+import com.flashledger.refund.service.RefundExecuteService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,10 +89,16 @@ class OrderActionTest {
     private StringRedisTemplate redis;
     @Autowired
     private TimeoutService timeoutService;
+    @Autowired
+    private RefundExecuteService refundExecuteService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void prepare() {
         LocalDateTime now = LocalDateTime.now();
+        jdbc.update("DELETE FROM tb_refund_order");
+        jdbc.update("DELETE FROM tb_local_message");
         jdbc.update("DELETE FROM tb_voucher_order");
         jdbc.update("UPDATE tb_voucher SET begin_time = ?, end_time = ?, status = 1, type = 1 WHERE id = 1",
                 now.minusHours(1), now.plusHours(2));
@@ -239,7 +248,7 @@ class OrderActionTest {
     }
 
     @Test
-    void refundPaidSeckillOrderAndAllowReorder() {
+    void refundPaidSeckillOrderAndAllowReorder() throws Exception {
         Login alice = login("13900000041");
         Login bob = login("13900000042");
         insertOrder(9003L, alice.userId(), new BigDecimal("128.00"));
@@ -247,10 +256,30 @@ class OrderActionTest {
         redis.opsForHash().put("seckill:order:1", String.valueOf(alice.userId()), "9003");
         redis.opsForHash().put("seckill:order:meta:9003", "userId", String.valueOf(alice.userId()));
 
-        ResponseEntity<JsonNode> refund = post(alice.token(), "/api/v1/order/9003/refund");
+        ResponseEntity<JsonNode> refund = postJson(alice.token(), "/api/v1/order/9003/refund",
+                Map.of("reason", "测试退款"));
         assertEquals(HttpStatus.OK, refund.getStatusCode());
         assertEquals(0, refund.getBody().path("code").asInt());
-        assertEquals("REFUNDED", refund.getBody().path("data").path("status").asText());
+        assertEquals("PROCESSING", refund.getBody().path("data").path("status").asText());
+        String refundId = refund.getBody().path("data").path("refundId").asText();
+        assertFalse(refundId.isBlank());
+        assertEquals(5, orderStatus(9003L));
+        assertEquals(0, refundStatus(refundId));
+        assertEquals(0, refundStockBacked(refundId));
+        assertEquals(1, outboxCount("REFUND", refundId));
+        assertEquals(36, stock());
+
+        // 处理中重复申请幂等返回同一退款单，不回补库存
+        ResponseEntity<JsonNode> again = post(alice.token(), "/api/v1/order/9003/refund");
+        assertEquals(HttpStatus.OK, again.getStatusCode());
+        assertEquals(refundId, again.getBody().path("data").path("refundId").asText());
+        assertEquals("PROCESSING", again.getBody().path("data").path("status").asText());
+        assertEquals(1, refundCountForOrder(9003L));
+        assertEquals(36, stock());
+
+        // 模拟消费者执行退款
+        refundExecuteService.execute(refundMessageFromOutbox(refundId));
+
         assertEquals(6, orderStatus(9003L));
         assertNotNull(jdbc.queryForObject(
                 "SELECT refund_time FROM tb_voucher_order WHERE id = 9003", LocalDateTime.class));
@@ -258,13 +287,21 @@ class OrderActionTest {
                 "SELECT active_key FROM tb_voucher_order WHERE id = 9003", String.class));
         assertEquals(37, stock());
         assertEquals(163, sold());
+        assertEquals(1, refundStatus(refundId));
+        assertEquals(1, refundStockBacked(refundId));
+        assertNotNull(jdbc.queryForObject(
+                "SELECT finish_time FROM tb_refund_order WHERE id = ?", LocalDateTime.class,
+                Long.valueOf(refundId)));
         assertFalse(redis.opsForHash().hasKey("seckill:order:1", String.valueOf(alice.userId())));
 
-        ResponseEntity<JsonNode> again = post(alice.token(), "/api/v1/order/9003/refund");
-        assertEquals(HttpStatus.OK, again.getStatusCode());
-        assertEquals("REFUNDED", again.getBody().path("data").path("status").asText());
+        // 重复消费不回补第二次；重复申请返回 REFUNDED
+        refundExecuteService.execute(refundMessageFromOutbox(refundId));
         assertEquals(37, stock());
         assertEquals(163, sold());
+        ResponseEntity<JsonNode> after = post(alice.token(), "/api/v1/order/9003/refund");
+        assertEquals(HttpStatus.OK, after.getStatusCode());
+        assertEquals("REFUNDED", after.getBody().path("data").path("status").asText());
+        assertEquals(37, stock());
 
         ResponseEntity<JsonNode> other = post(bob.token(), "/api/v1/order/9003/refund");
         assertEquals(HttpStatus.FORBIDDEN, other.getStatusCode());
@@ -278,7 +315,7 @@ class OrderActionTest {
     }
 
     @Test
-    void refundPaidOrdinaryOrderAndAllowReorder() {
+    void refundPaidOrdinaryOrderAndAllowReorder() throws Exception {
         LocalDateTime now = LocalDateTime.now();
         jdbc.update("UPDATE tb_voucher SET stock = 100, sold = 12, status = 1, type = 0, "
                         + "begin_time = ?, end_time = ? WHERE id = 5",
@@ -290,10 +327,22 @@ class OrderActionTest {
         String orderId = created.getBody().path("data").path("orderId").asText();
         post(alice.token(), "/api/v1/order/" + orderId + "/pay");
 
-        ResponseEntity<JsonNode> refund = post(alice.token(), "/api/v1/order/" + orderId + "/refund");
+        ResponseEntity<JsonNode> refund = postJson(alice.token(),
+                "/api/v1/order/" + orderId + "/refund", Map.of("reason", "不想要了"));
         assertEquals(HttpStatus.OK, refund.getStatusCode());
-        assertEquals("REFUNDED", refund.getBody().path("data").path("status").asText());
+        assertEquals("PROCESSING", refund.getBody().path("data").path("status").asText());
+        String refundId = refund.getBody().path("data").path("refundId").asText();
+        assertFalse(refundId.isBlank());
+        assertEquals(5, orderStatus(Long.valueOf(orderId)));
+        assertEquals(0, refundStatus(refundId));
+        assertEquals(99, ordinaryStock(5));
+        assertEquals(13, ordinarySold(5));
+
+        refundExecuteService.execute(refundMessageFromOutbox(refundId));
+
         assertEquals(6, orderStatus(Long.valueOf(orderId)));
+        assertEquals(1, refundStatus(refundId));
+        assertEquals(1, refundStockBacked(refundId));
         assertEquals(100, ordinaryStock(5));
         assertEquals(12, ordinarySold(5));
 
@@ -309,6 +358,38 @@ class OrderActionTest {
         ResponseEntity<JsonNode> pending = post(alice.token(), "/api/v1/order/9004/refund");
         assertEquals(HttpStatus.CONFLICT, pending.getStatusCode());
         assertEquals(40903, pending.getBody().path("code").asInt());
+    }
+
+    private RefundMessage refundMessageFromOutbox(String refundId) throws Exception {
+        String payload = jdbc.queryForObject(
+                "SELECT payload FROM tb_local_message WHERE biz_type = 'REFUND' AND biz_id = ?",
+                String.class, refundId);
+        return objectMapper.readValue(payload, RefundMessage.class);
+    }
+
+    private int refundStatus(String refundId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT status FROM tb_refund_order WHERE id = ?", Integer.class, Long.valueOf(refundId));
+        return value == null ? -1 : value;
+    }
+
+    private int refundStockBacked(String refundId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT stock_backed FROM tb_refund_order WHERE id = ?", Integer.class, Long.valueOf(refundId));
+        return value == null ? -1 : value;
+    }
+
+    private int refundCountForOrder(Long orderId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tb_refund_order WHERE order_id = ?", Integer.class, orderId);
+        return value == null ? 0 : value;
+    }
+
+    private int outboxCount(String bizType, String bizId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tb_local_message WHERE biz_type = ? AND biz_id = ?",
+                Integer.class, bizType, bizId);
+        return value == null ? 0 : value;
     }
 
     private HttpHeaders bearer(String token) {

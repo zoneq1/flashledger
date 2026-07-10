@@ -1,0 +1,164 @@
+package com.flashledger.settle.service;
+
+import com.flashledger.common.BizException;
+import com.flashledger.common.ResultCode;
+import com.flashledger.infra.web.AuthContext;
+import com.flashledger.settle.domain.SettlementDaily;
+import com.flashledger.settle.dto.SettlementDailyVO;
+import com.flashledger.settle.mapper.SettlementDailyMapper;
+import com.flashledger.user.domain.User;
+import com.flashledger.user.mapper.UserMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 商户日结单服务：按 §6.7 口径从订单明细重算，草稿幂等覆盖、已确认锁定。
+ */
+@Service
+public class SettlementService {
+
+    private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
+
+    private static final int ADMIN_ROLE = 1;
+
+    private final SettlementDailyMapper settlementDailyMapper;
+    private final UserMapper userMapper;
+
+    public SettlementService(SettlementDailyMapper settlementDailyMapper,
+                             UserMapper userMapper) {
+        this.settlementDailyMapper = settlementDailyMapper;
+        this.userMapper = userMapper;
+    }
+
+    /**
+     * 查询指定商户某日的日结单，仅管理员可用；无记录返回 40400。
+     */
+    public SettlementDailyVO getDaily(Long shopId, LocalDate date) {
+        requireAdmin();
+        if (shopId == null || date == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "shopId 与 date 不能为空");
+        }
+        SettlementDaily daily = settlementDailyMapper.selectByShopAndDate(shopId, date);
+        if (daily == null) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        return SettlementDailyVO.from(daily);
+    }
+
+    /**
+     * 按同口径重算某商户某日草稿并幂等写入；已确认行不会被覆盖。
+     */
+    public void rebuildDaily(Long shopId, LocalDate date) {
+        LocalDateTime start = date.atStartOfDay();
+        LocalDateTime end = date.plusDays(1).atStartOfDay();
+        SettlementDaily daily = computeDaily(shopId, date, start, end);
+        settlementDailyMapper.upsertDraft(daily);
+    }
+
+    /**
+     * 全量重算某日有核销或退款活动的商户草稿，返回商户数。
+     */
+    public int rebuildAll(LocalDate date) {
+        LocalDateTime start = date.atStartOfDay();
+        LocalDateTime end = date.plusDays(1).atStartOfDay();
+        List<Long> shopIds = settlementDailyMapper.selectActiveShopIds(start, end);
+        for (Long shopId : shopIds) {
+            rebuildDaily(shopId, date);
+        }
+        return shopIds.size();
+    }
+
+    /**
+     * 确认日结单（仅管理员）：确认前同口径重算比对；
+     * 草稿不一致则刷新草稿并拒绝，已确认不一致则不覆盖、告警并拒绝；一致则 CAS 0→1。
+     */
+    public SettlementDailyVO confirm(Long id) {
+        requireAdmin();
+        SettlementDaily daily = settlementDailyMapper.selectById(id);
+        if (daily == null) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        SettlementDaily fresh = computeDaily(daily.getShopId(), daily.getStatDate(),
+                daily.getStatDate().atStartOfDay(), daily.getStatDate().plusDays(1).atStartOfDay());
+        boolean same = sameAmounts(daily, fresh);
+        boolean confirmed = Integer.valueOf(1).equals(daily.getStatus());
+
+        if (!same) {
+            if (confirmed) {
+                log.error("已确认日结单与同口径重算不一致，禁止再次确认并告警 id={} shopId={} statDate={} "
+                                + "db=[count={}, used={}, refund={}, net={}] fresh=[count={}, used={}, refund={}, net={}]",
+                        id, daily.getShopId(), daily.getStatDate(),
+                        daily.getOrderCount(), daily.getUsedAmount(), daily.getRefundAmount(), daily.getNetAmount(),
+                        fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount());
+                throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "已确认日结单与重算值不一致，禁止确认");
+            }
+            // 草稿口径已过期：用重算值刷新草稿，等待下一次确认
+            settlementDailyMapper.upsertDraft(fresh);
+            log.error("日结单草稿与同口径重算不一致，已刷新草稿并告警 id={} shopId={} statDate={} "
+                            + "db=[count={}, used={}, refund={}, net={}] fresh=[count={}, used={}, refund={}, net={}]",
+                    id, daily.getShopId(), daily.getStatDate(),
+                    daily.getOrderCount(), daily.getUsedAmount(), daily.getRefundAmount(), daily.getNetAmount(),
+                    fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount());
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单与重算值不一致，已刷新草稿，请重新确认");
+        }
+
+        if (confirmed) {
+            return SettlementDailyVO.from(daily);
+        }
+        int affected = settlementDailyMapper.confirmIfDraft(id);
+        if (affected == 0) {
+            SettlementDaily latest = settlementDailyMapper.selectById(id);
+            if (latest != null && Integer.valueOf(1).equals(latest.getStatus())) {
+                return SettlementDailyVO.from(latest);
+            }
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单确认失败");
+        }
+        SettlementDaily latest = settlementDailyMapper.selectById(id);
+        log.info("日结单确认成功 id={} shopId={} statDate={}", id, daily.getShopId(), daily.getStatDate());
+        return SettlementDailyVO.from(latest == null ? daily : latest);
+    }
+
+    private SettlementDaily computeDaily(Long shopId, LocalDate date,
+                                         LocalDateTime start, LocalDateTime end) {
+        int count = settlementDailyMapper.countUsed(shopId, start, end);
+        BigDecimal used = nullToZero(settlementDailyMapper.sumUsedAmount(shopId, start, end));
+        BigDecimal refund = nullToZero(settlementDailyMapper.sumRefundAmount(shopId, start, end));
+        SettlementDaily daily = new SettlementDaily();
+        daily.setShopId(shopId);
+        daily.setStatDate(date);
+        daily.setOrderCount(count);
+        daily.setUsedAmount(used);
+        daily.setRefundAmount(refund);
+        daily.setNetAmount(used.subtract(refund));
+        daily.setStatus(0);
+        return daily;
+    }
+
+    private boolean sameAmounts(SettlementDaily left, SettlementDaily right) {
+        return left.getOrderCount().equals(right.getOrderCount())
+                && left.getUsedAmount().compareTo(right.getUsedAmount()) == 0
+                && left.getRefundAmount().compareTo(right.getRefundAmount()) == 0
+                && left.getNetAmount().compareTo(right.getNetAmount()) == 0;
+    }
+
+    private BigDecimal nullToZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private void requireAdmin() {
+        Long userId = AuthContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED);
+        }
+        User user = userMapper.selectById(userId);
+        if (user == null || !Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
+    }
+}

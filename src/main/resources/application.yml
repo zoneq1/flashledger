@@ -57,10 +57,13 @@ flashledger:
     timeout-consumer-group: fl-timeout-consumer
     producer-group: fl-order-producer
     consumer-group: fl-order-consumer
-    # 核销产生的结算事件 topic 与生产者组；消费者随 W4-C 日结接入
+    # 核销产生的结算事件 topic、生产者组与顺序消费者组
     settle-topic: fl-settle-topic
     settle-tag: SETTLE
     settle-producer-group: fl-settle-producer
+    settle-consumer-group: fl-settle-consumer
+    # 顺序消费线程数（按 shopId 选队列，同一队列同一时刻只会被一个线程消费）
+    settle-consumer-threads: 4
     # 退款事件 topic、tag、生产者组与消费者组
     refund-topic: fl-refund-topic
     refund-tag: REFUND
@@ -110,6 +113,9 @@ flashledger:
     lock-ttl-seconds: 120
     # 快照 detail 最多条数
     detail-limit: 100
+  settle:
+    # 每日全量重算前一日的定时表达式，默认 00:30
+    daily-cron: "0 30 0 * * ?"
 
 server:
   port: 8080

@@ -1,3 +1,141 @@
 # FlashLedger
-设计文档：docs/design.md
-技术栈：Java 21 / Spring Boot 3.3.4 / MySQL 8 / Redis 7 / RocketMQ 5.x / MyBatis-Plus
+
+高并发券交易履约平台：覆盖秒杀券预扣、异步落单、支付/核销/退款状态机、超时取消、日结对账与库存对账，配套一个可直接演示的 Vue 3 前端。
+
+## 技术栈
+
+- Java 21 / Spring Boot 3.3.x / Maven
+- MySQL 8（Flyway 管理表结构）+ Redis 7（库存预扣、令牌、幂等与限流）
+- RocketMQ 5.x（下单、核销结算 SETTLE、退款 REFUND、延时取消）
+- MyBatis-Plus、Spring Validation、Spring Boot Actuator + Prometheus
+- Vue 3 + Vite（构建产物写入 `src/main/resources/static`，由后端直接托管）
+- Docker Compose（MySQL / Redis / NameServer / Broker，可选 Nginx edge）
+
+## 架构
+
+```
+浏览器 (Vue 3)
+   │  可选 Nginx edge :80 → 宿主机 :8080
+   ▼
+Spring Boot :8080 ── Controller → Service → Mapper → MySQL 8
+   │                     │
+   │                     ├─ Redis 7：Lua 预扣库存、在途占位、token、限流
+   │                     ├─ 本地消息表 + OutboxPublisher → RocketMQ
+   │                     └─ 定时任务：超时扫描、对账快照、日结重算
+   ▼
+RocketMQ 5.x
+   ├─ 下单消费者：批量 INSERT IGNORE 落单，失败重投
+   ├─ SETTLE 消费者：按商户顺序消费，重算日结草稿
+   ├─ REFUND 消费者：退款终态、回补库存（stock_backed 幂等位）
+   └─ 延时取消消息：未支付订单 1→4 并回补库存
+```
+
+关键设计：
+
+- 秒杀链路先在 Redis 用 Lua 原子预扣并记录在途占位，再发 RocketMQ 异步落单；重复下单由唯一索引与台账幂等挡掉。
+- 核销在一个本地事务内完成 `CAS 2→3 + 写 SETTLE 本地消息`；订单退款走 `2→5→6`，`REFUND` 消息经本地消息表可靠投递，`stock_backed` 保证库存只回补一次。
+- 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。
+- 对账快照定时记录 Redis 与 DB 库存/订单差异，结果写入 `tb_reconcile_snapshot`。
+
+## 目录
+
+```
+src/main/java/com/flashledger/
+  common/      通用返回、异常、结果码
+  auth/        登录与 token
+  user/        用户
+  shop/        店铺
+  voucher/     券与秒杀库存
+  order/       订单、支付、取消、退款、下单消息
+  verify/      核销与 SETTLE 本地消息
+  settle/      日结单生成、查询、确认与 SETTLE 消费
+  reconcile/   库存对账与快照
+  infra/       Redis、MQ、本地消息表、拦截器、指标、定时任务
+src/main/resources/
+  db/migration/     Flyway 迁移（V1–V9）
+  lua/              Redis 原子脚本
+frontend/           Vue 3 演示前端（Vite 构建到 static/）
+deploy/             docker-compose、broker.conf、Nginx edge 配置、.env.example
+docs/               压测报告、压测校准、故障注入记录
+```
+
+## 快速启动
+
+前置：JDK 21、Maven 3.9+、Node 18+、Docker（含 Compose 插件）。
+
+1. 启动基础设施（首次会拉取镜像）：
+
+```bash
+cd deploy
+cp .env.example .env        # 按需修改 DB_PASSWORD
+docker compose up -d
+```
+
+四容器（mysql / redis / namesrv / broker）健康后继续。需要从 80 端口访问时可加 `--profile edge`。
+
+2. 构建前端（产物写入后端静态目录）：
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+3. 启动后端：
+
+```bash
+# 项目根目录
+java -jar target/flashledger-0.0.1-SNAPSHOT.jar
+# 或
+mvn spring-boot:run
+```
+
+若目标 jar 尚不存在，先执行 `mvn -DskipTests package`。启动完成后访问 `http://localhost:8080`（或 edge 的 `http://localhost`）。
+
+## 演示账号
+
+演示环境固定登录验证码为 `123456`（配置项 `flashledger.auth.login-code`）。
+
+| 手机号 | 角色 | 用途 |
+| --- | --- | --- |
+| `13800000000` | 普通用户 | 下单、支付、取消/退款、查看订单 |
+| `13900000000` | 管理员 | 核销台、日结单查询与确认 |
+
+## 主要接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/auth/login` | 手机号 + 验证码登录 |
+| GET | `/api/v1/shop/list` | 店铺列表 |
+| GET | `/api/v1/voucher/list` | 券列表（可选 `shopId`） |
+| GET | `/api/v1/voucher/{id}` | 券详情 |
+| POST | `/api/v1/seckill/{voucherId}` | 秒杀（Redis 预扣 + MQ 异步落单，幂等） |
+| POST | `/api/v1/order` | 普通券下单 |
+| GET | `/api/v1/order/page` | 我的订单分页 |
+| GET | `/api/v1/order/{orderId}` | 订单详情 |
+| POST | `/api/v1/order/{orderId}/pay` | 支付 |
+| POST | `/api/v1/order/{orderId}/cancel` | 取消未支付订单 |
+| POST | `/api/v1/order/{orderId}/refund` | 申请退款（2→5，异步完成 5→6） |
+| POST | `/api/v1/verify` | 管理员核销（`verifyCode` + `shopId`） |
+| GET | `/api/v1/settlement/daily` | 管理员查询日结（`shopId` + `date`） |
+| POST | `/api/v1/settlement/{id}/confirm` | 管理员确认并锁定日结单 |
+
+登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。
+
+## 测试与验证
+
+```bash
+# 单元测试 + 集成测试（Testcontainers 起 MySQL）
+mvn -q verify
+
+# 只跑指定测试
+mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
+```
+
+当前基线为 107 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账等）。
+
+## 指标与边界
+
+- 本机压测（W3-D 校准后，500 线程，ramp=2，Tomcat 600，Hikari 40）：C0/C1/C2 约 4,494 / 4,919 / 4,594 QPS，连接异常为 0；5k QPS 目标受同机 JMeter + Broker + App 资源竞争影响，未达成。完整数据见 [docs/benchmark-calibration.md](docs/benchmark-calibration.md) 与 [docs/benchmark-report.md](docs/benchmark-report.md)。
+- 故障注入与恢复演练见 [docs/fault-injection.md](docs/fault-injection.md)。
+- 演示环境使用固定验证码、单节点 Redis/MySQL/MQ；生产化需要替换短信通道、接入鉴权与多副本部署。

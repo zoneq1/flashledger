@@ -1,18 +1,33 @@
 <script setup>
-const modules = [
-    {
-        no: 'A',
-        title: '日结单',
-        en: 'DAILY SETTLEMENT',
-        desc: '按商户、按日汇总支付、退款与净额；W4 接入结算任务后才有真实数字。',
-        endpoint: 'GET /api/v1/admin/settlement/daily',
-        columns: ['商户', '支付笔数', '退款', '净额']
-    },
+import { computed, onMounted, ref } from 'vue';
+import { api } from '../lib/api';
+import { askConfirm, notify } from '../lib/ui';
+
+function todayString() {
+    const now = new Date();
+    const offset = now.getTimezoneOffset();
+    return new Date(now.getTime() - offset * 60000).toISOString().slice(0, 10);
+}
+
+const shops = ref([]);
+const shopId = ref('');
+const date = ref(todayString());
+const daily = ref(null);
+const loading = ref(false);
+const busy = ref(false);
+const error = ref('');
+const notFound = ref(false);
+const forbidden = ref(false);
+const queried = ref(false);
+
+const currentShop = computed(() => shops.value.find((shop) => String(shop.id) === String(shopId.value)) || null);
+
+const placeholders = [
     {
         no: 'B',
         title: '对账差异',
         en: 'RECONCILE DIFF',
-        desc: '展示库存快照、数据库与 Redis 的差异；修复动作留到 W4 运营台。',
+        desc: '展示库存快照、数据库与 Redis 的差异；前端接入留待后续卡片。',
         endpoint: 'GET /api/v1/admin/reconcile/diff',
         columns: ['快照时间', 'DB 库存', 'Redis 库存', '差异']
     },
@@ -25,6 +40,81 @@ const modules = [
         columns: ['批次', '状态', '初始库存', '已售']
     }
 ];
+
+function money(value) {
+    return `¥ ${Number(value || 0).toFixed(2)}`;
+}
+
+function statusLabel(status) {
+    return Number(status) === 1 ? '已确认' : '草稿';
+}
+
+onMounted(async () => {
+    try {
+        const list = await api.listShops();
+        shops.value = list || [];
+        if (shops.value.length && !shopId.value) {
+            shopId.value = String(shops.value[0].id);
+        }
+    } catch (err) {
+        error.value = err.message || '店铺加载失败';
+    }
+});
+
+async function query() {
+    error.value = '';
+    notFound.value = false;
+    forbidden.value = false;
+    daily.value = null;
+    queried.value = true;
+    if (!shopId.value) {
+        error.value = '请选择商户';
+        return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) {
+        error.value = '请选择日期';
+        return;
+    }
+    loading.value = true;
+    try {
+        daily.value = await api.getSettlement(shopId.value, date.value);
+    } catch (err) {
+        if (err.code === 40400) {
+            notFound.value = true;
+        } else if (err.code === 40300) {
+            forbidden.value = true;
+        } else {
+            error.value = err.message || '查询失败';
+        }
+    } finally {
+        loading.value = false;
+    }
+}
+
+async function confirmDaily() {
+    if (!daily.value) {
+        return;
+    }
+    const ok = await askConfirm({
+        title: '确认日结单',
+        message: `确认后 ${date.value} 的日结金额将被锁定，后续重算不会覆盖该日结单。`,
+        confirmText: '确认日结'
+    });
+    if (!ok) {
+        return;
+    }
+    error.value = '';
+    busy.value = true;
+    try {
+        daily.value = await api.confirmSettlement(daily.value.id);
+        notify('日结单已确认', 'success');
+    } catch (err) {
+        error.value = err.message || '确认失败';
+        notify(err.message || '确认失败', 'error');
+    } finally {
+        busy.value = false;
+    }
+}
 </script>
 
 <template>
@@ -32,20 +122,88 @@ const modules = [
         <header class="admin-head">
             <div>
                 <p class="kicker">CONTROL ROOM / 04</p>
-                <h1>后台的账，<br><em>先留好位置。</em></h1>
+                <h1>后台的账，<br><em>开始对上了。</em></h1>
                 <p class="lede">
-                    这里将承接日结、对账与券发布。当前只做信息架构与空态，
-                    不调用未实现接口，也不展示编造的运营数字。
+                    日结单已经接入真实接口：按商户、按日汇总核销与当日退款，
+                    SETTLE 消费后自动重算草稿，确认后锁定金额。对账差异与券发布仍为占位。
                 </p>
             </div>
             <div class="admin-badge">
                 <span class="stamp stamp-refund">ADMIN</span>
-                <span class="num">W4 / PENDING</span>
+                <span class="num">W4 / LIVE</span>
             </div>
         </header>
 
         <div class="admin-grid">
-            <section v-for="module in modules" :key="module.no" class="ledger-module">
+            <section class="ledger-module ledger-module-live">
+                <header class="module-head">
+                    <span class="module-no num">A</span>
+                    <div class="module-title">
+                        <h2>日结单</h2>
+                        <span class="kicker">DAILY SETTLEMENT</span>
+                    </div>
+                    <span class="module-status module-status-live">已接入</span>
+                </header>
+
+                <p class="module-desc">
+                    核销金额按 use_time 计入当日，退款按 refund_time 计入当日；
+                    未核销就退款的订单不计入核销金额，只计当日退款。
+                </p>
+
+                <form class="settle-form" @submit.prevent="query">
+                    <label>
+                        <span>商户</span>
+                        <select v-model="shopId" :disabled="shops.length === 0">
+                            <option v-if="shops.length === 0" value="">暂无商户</option>
+                            <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>日期</span>
+                        <input v-model="date" type="date">
+                    </label>
+                    <button class="btn btn-primary" type="submit" :disabled="loading">
+                        {{ loading ? '查询中…' : '查询日结' }}
+                    </button>
+                </form>
+
+                <p v-if="error" class="settle-error" role="alert">{{ error }}</p>
+                <p v-else-if="forbidden" class="settle-hint">当前账号无管理员权限，请使用管理员账号登录。</p>
+                <p v-else-if="notFound" class="settle-hint">该商户当日暂无日结记录；核销或退款产生后会由结算任务生成草稿。</p>
+
+                <div v-if="daily" class="settle-result">
+                    <div class="settle-meta">
+                        <span>{{ currentShop?.name || `商户 ${daily.shopId}` }}</span>
+                        <span class="num">{{ daily.date }}</span>
+                        <span class="stamp" :class="Number(daily.status) === 1 ? 'stamp-used' : 'stamp-pending'">
+                            {{ statusLabel(daily.status) }}
+                        </span>
+                    </div>
+                    <div class="preview-row settle-row">
+                        <span>核销笔数<br><strong class="num">{{ daily.orderCount }}</strong></span>
+                        <span>核销金额<br><strong class="num">{{ money(daily.usedAmount) }}</strong></span>
+                        <span>当日退款<br><strong class="num">{{ money(daily.refundAmount) }}</strong></span>
+                        <span>净额<br><strong class="num">{{ money(daily.netAmount) }}</strong></span>
+                    </div>
+                </div>
+
+                <div class="module-foot">
+                    <code>GET /api/v1/settlement/daily</code>
+                    <button
+                        v-if="daily && Number(daily.status) === 0"
+                        class="btn btn-primary btn-small"
+                        type="button"
+                        :disabled="busy"
+                        @click="confirmDaily"
+                    >
+                        {{ busy ? '确认中…' : '确认日结' }}
+                    </button>
+                    <span v-else-if="daily" class="settle-locked">已锁定</span>
+                    <button class="text-link" type="button" disabled v-else>待查询</button>
+                </div>
+            </section>
+
+            <section v-for="module in placeholders" :key="module.no" class="ledger-module">
                 <header class="module-head">
                     <span class="module-no num">{{ module.no }}</span>
                     <div class="module-title">
@@ -63,7 +221,7 @@ const modules = [
                     </div>
                     <div class="preview-row preview-empty">
                         <span class="num">—</span>
-                        <span>等待 W4 数据</span>
+                        <span>等待后续卡片接入</span>
                     </div>
                 </div>
 
@@ -76,8 +234,8 @@ const modules = [
 
         <footer class="admin-foot">
             <p>
-                权限口径：后台接口只对 ADMIN 开放；当前前端不绕过登录守卫，
-                也不在本地拼造管理员身份。
+                权限口径：日结查询与确认只对管理员（role=1）开放；
+                前端不在本地判断角色，统一展示后端返回的 403 提示。
             </p>
             <span class="num">FL / CONTROL / 2026</span>
         </footer>
@@ -142,6 +300,10 @@ const modules = [
     background: var(--paper-2);
 }
 
+.ledger-module-live {
+    border-top-color: var(--cobalt);
+}
+
 .module-head {
     display: flex;
     align-items: flex-start;
@@ -176,12 +338,111 @@ const modules = [
     white-space: nowrap;
 }
 
+.module-status-live {
+    border-color: var(--cobalt);
+    color: var(--cobalt);
+}
+
 .module-desc {
     min-height: 62px;
     margin-top: 14px;
     color: var(--ink-2);
     font-size: 12px;
     line-height: 1.7;
+}
+
+.settle-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.settle-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--ink-3);
+    font-size: 10px;
+}
+
+.settle-form select,
+.settle-form input {
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12px;
+}
+
+.settle-form button {
+    grid-column: 1 / -1;
+    min-height: 34px;
+}
+
+.settle-error {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--stamp);
+    background: rgba(192, 57, 43, 0.07);
+    color: var(--stamp);
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.settle-hint {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.settle-result {
+    margin-top: 12px;
+    border-top: 1px solid var(--line-strong);
+}
+
+.settle-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    color: var(--ink-2);
+    font-size: 11px;
+}
+
+.settle-meta .stamp {
+    margin-left: auto;
+}
+
+.settle-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    color: var(--ink-3);
+    line-height: 1.5;
+}
+
+.settle-row strong {
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.settle-locked {
+    color: var(--ink-3);
+    font-family: var(--font-num);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+}
+
+.btn-small {
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 11px;
 }
 
 .ledger-preview {

@@ -139,8 +139,13 @@ export const api = {
         });
     },
 
-    getSettlement() {
-        return notImplemented('GET /api/v1/admin/settlement/daily');
+    getSettlement(shopId, date) {
+        const query = `?shopId=${encodeURIComponent(shopId)}&date=${encodeURIComponent(date)}`;
+        return request(`/settlement/daily${query}`);
+    },
+
+    confirmSettlement(id) {
+        return request(`/settlement/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
     },
 
     getReconcileDiff() {
@@ -152,6 +157,6 @@ export const api = {
     },
 
     verify(payload) {
-        return notImplemented('POST /api/v1/verify');
+        return request('/verify', { method: 'POST', body: payload });
     }
 };

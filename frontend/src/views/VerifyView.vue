@@ -1,23 +1,50 @@
 <script setup>
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { api } from '../lib/api';
 import { notify } from '../lib/ui';
 
+const shops = ref([]);
+const shopId = ref('');
 const code = ref('');
 const error = ref('');
 const busy = ref(false);
+const loadingShops = ref(false);
+const result = ref(null);
+
+onMounted(async () => {
+    loadingShops.value = true;
+    try {
+        const list = await api.listShops();
+        shops.value = list || [];
+        if (shops.value.length && !shopId.value) {
+            shopId.value = String(shops.value[0].id);
+        }
+    } catch (err) {
+        error.value = err.message || '店铺加载失败';
+    } finally {
+        loadingShops.value = false;
+    }
+});
 
 async function submit() {
     error.value = '';
+    result.value = null;
     const normalized = code.value.trim().toUpperCase();
     if (!/^[A-Z0-9]{12}$/.test(normalized)) {
         error.value = '请输入 12 位核销码';
         return;
     }
+    if (!shopId.value) {
+        error.value = '请选择核销门店';
+        return;
+    }
     busy.value = true;
     try {
-        const result = await api.verify({ code: normalized });
-        notify(result?.message || '核销成功', 'success');
+        result.value = await api.verify({
+            verifyCode: normalized,
+            shopId: Number(shopId.value)
+        });
+        notify('核销成功', 'success');
         code.value = '';
     } catch (err) {
         error.value = err.message || '核销失败';
@@ -33,8 +60,8 @@ async function submit() {
             <p class="kicker">VERIFY DESK / 03</p>
             <h1>把票交回柜台，<br><em>让它完成一次履约。</em></h1>
             <p class="lede">
-                核销台面向商户。输入 12 位核销码，服务端会校验状态机与归属；
-                当前接口在 W4 接入，页面不会伪造成功。
+                核销台面向商户。选择门店并输入 12 位核销码，服务端会校验状态机与归属；
+                只有已支付（PAID）的订单允许核销。
             </p>
         </header>
 
@@ -42,8 +69,16 @@ async function submit() {
             <form class="verify-form" @submit.prevent="submit">
                 <div class="form-head">
                     <span class="kicker">CHECK-IN / 核销码</span>
-                    <span class="desk-status">接口未接入</span>
+                    <span class="desk-status">接口已接入</span>
                 </div>
+
+                <label class="code-field">
+                    <span>核销门店</span>
+                    <select v-model="shopId" name="shopId" :disabled="loadingShops || shops.length === 0">
+                        <option v-if="shops.length === 0" value="">{{ loadingShops ? '加载中…' : '暂无门店' }}</option>
+                        <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
+                    </select>
+                </label>
 
                 <label class="code-field">
                     <span>12 位核销码</span>
@@ -59,10 +94,28 @@ async function submit() {
                 </label>
 
                 <p id="verify-help" class="code-help">
-                    核销码在支付成功后生成；演示环境不会真的核销。
+                    核销码在支付成功后生成；核销成功后订单状态变为已核销。
                 </p>
 
                 <p v-if="error" class="verify-error" role="alert">{{ error }}</p>
+
+                <section v-if="result" class="verify-result" aria-live="polite">
+                    <span class="kicker">VERIFIED / 核销成功</span>
+                    <dl>
+                        <div>
+                            <dt>订单号</dt>
+                            <dd class="num">{{ result.orderId }}</dd>
+                        </div>
+                        <div>
+                            <dt>状态</dt>
+                            <dd>已核销（{{ result.status }}）</dd>
+                        </div>
+                        <div>
+                            <dt>核销时间</dt>
+                            <dd class="num">{{ result.useTime }}</dd>
+                        </div>
+                    </dl>
+                </section>
 
                 <button class="btn btn-primary btn-block verify-submit" type="submit" :disabled="busy">
                     {{ busy ? '校验中…' : '提交核销' }}
@@ -70,7 +123,7 @@ async function submit() {
 
                 <div class="form-foot">
                     <span>POST /api/v1/verify</span>
-                    <span class="num">W4</span>
+                    <span class="num">LIVE</span>
                 </div>
             </form>
 
@@ -101,8 +154,8 @@ async function submit() {
                 </ol>
 
                 <div class="manual-note">
-                    当前是演示壳：核销与后台接口返回“待接入”，
-                    以免把未实现的能力伪装成已完成。
+                    核销成功后会在同一本地事务内写入 SETTLE 消息，
+                    由结算消费者按核销日期重算商户日结草稿；已确认的日结单不会被覆盖。
                 </div>
             </aside>
         </div>
@@ -189,6 +242,57 @@ async function submit() {
     letter-spacing: 0.18em;
     text-align: center;
     text-transform: uppercase;
+}
+
+.code-field select {
+    display: block;
+    width: 100%;
+    height: 48px;
+    margin-top: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+}
+
+.code-field select:focus {
+    border-color: var(--cobalt);
+    outline: 1px solid var(--cobalt);
+    outline-offset: 0;
+}
+
+.verify-result {
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid var(--line-strong);
+    border-left: 3px solid var(--cobalt);
+    background: rgba(40, 84, 160, 0.05);
+}
+
+.verify-result dl {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0 0;
+}
+
+.verify-result dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+}
+
+.verify-result dt {
+    color: var(--ink-3);
+}
+
+.verify-result dd {
+    margin: 0;
+    word-break: break-all;
+    text-align: right;
 }
 
 .code-field input:focus {

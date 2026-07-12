@@ -35,9 +35,13 @@ $score = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000
 docker compose -f deploy\docker-compose.yml exec -T redis redis-cli ZADD seckill:pend:1 `
     $score '13900000099:888888888888888889' | Out-Null
 
-$summary = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/api/v1/admin/reconcile?voucherId=1' `
+$summary = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/api/v1/admin/reconcile/run?voucherId=1' `
     -Headers @{ Authorization = $token }
 Write-Host ('SUMMARY=' + ($summary.data | ConvertTo-Json -Compress))
+
+$diff = Invoke-RestMethod -Method Get -Uri 'http://localhost:8080/api/v1/admin/reconcile/diff?voucherId=1' `
+    -Headers @{ Authorization = $token }
+Write-Host ('DIFF=' + ($diff.data | ConvertTo-Json -Compress -Depth 6))
 
 $checkSql = @"
 SELECT id,user_id,voucher_id,amount,status FROM tb_voucher_order WHERE id=888888888888888889;

@@ -22,15 +22,15 @@ const queried = ref(false);
 
 const currentShop = computed(() => shops.value.find((shop) => String(shop.id) === String(shopId.value)) || null);
 
+const reconcileVoucherId = ref('');
+const reconcileData = ref(null);
+const reconcileLoading = ref(false);
+const reconcileBusy = ref(false);
+const reconcileError = ref('');
+const reconcileForbidden = ref(false);
+const reconcileNotFound = ref(false);
+
 const placeholders = [
-    {
-        no: 'B',
-        title: '对账差异',
-        en: 'RECONCILE DIFF',
-        desc: '展示库存快照、数据库与 Redis 的差异；前端接入留待后续卡片。',
-        endpoint: 'GET /api/v1/admin/reconcile/diff',
-        columns: ['快照时间', 'DB 库存', 'Redis 库存', '差异']
-    },
     {
         no: 'C',
         title: '券发布',
@@ -91,6 +91,63 @@ async function query() {
     }
 }
 
+async function fetchDiff() {
+    reconcileError.value = '';
+    reconcileForbidden.value = false;
+    reconcileNotFound.value = false;
+    reconcileData.value = null;
+    const voucherId = String(reconcileVoucherId.value).trim();
+    if (!/^\d+$/.test(voucherId)) {
+        reconcileError.value = '请输入数字券 ID';
+        return;
+    }
+    reconcileLoading.value = true;
+    try {
+        reconcileData.value = await api.getReconcileDiff(voucherId);
+    } catch (err) {
+        if (err.code === 40400) {
+            reconcileNotFound.value = true;
+        } else if (err.code === 40300) {
+            reconcileForbidden.value = true;
+        } else {
+            reconcileError.value = err.message || '查询差异失败';
+        }
+    } finally {
+        reconcileLoading.value = false;
+    }
+}
+
+async function queryDiff() {
+    await fetchDiff();
+}
+
+async function runReconcile() {
+    reconcileError.value = '';
+    reconcileForbidden.value = false;
+    reconcileNotFound.value = false;
+    reconcileData.value = null;
+    const voucherId = String(reconcileVoucherId.value).trim();
+    if (!/^\d+$/.test(voucherId)) {
+        reconcileError.value = '请输入数字券 ID';
+        return;
+    }
+    reconcileBusy.value = true;
+    try {
+        await api.runReconcile(voucherId);
+        notify('对账已触发，正在查询差异', 'success');
+    } catch (err) {
+        if (err.code === 40300) {
+            reconcileForbidden.value = true;
+        } else {
+            reconcileError.value = err.message || '触发对账失败';
+        }
+        reconcileBusy.value = false;
+        return;
+    }
+    reconcileBusy.value = false;
+    await fetchDiff();
+}
+
 async function confirmDaily() {
     if (!daily.value) {
         return;
@@ -124,13 +181,13 @@ async function confirmDaily() {
                 <p class="kicker">CONTROL ROOM / 04</p>
                 <h1>后台的账，<br><em>开始对上了。</em></h1>
                 <p class="lede">
-                    日结单已经接入真实接口：按商户、按日汇总核销与当日退款，
-                    SETTLE 消费后自动重算草稿，确认后锁定金额。对账差异与券发布仍为占位。
+                    日结单与对账差异已经接入真实接口：日结按商户、按日汇总核销与当日退款，
+                    SETTLE 消费后自动重算草稿，确认后锁定金额；对账页可手动触发并查看最近一次快照。券发布仍为占位。
                 </p>
             </div>
             <div class="admin-badge">
                 <span class="stamp stamp-refund">ADMIN</span>
-                <span class="num">W4 / LIVE</span>
+                <span class="num">W5 / LIVE</span>
             </div>
         </header>
 
@@ -200,6 +257,64 @@ async function confirmDaily() {
                     </button>
                     <span v-else-if="daily" class="settle-locked">已锁定</span>
                     <button class="text-link" type="button" disabled v-else>待查询</button>
+                </div>
+            </section>
+
+            <section class="ledger-module ledger-module-live">
+                <header class="module-head">
+                    <span class="module-no num">B</span>
+                    <div class="module-title">
+                        <h2>对账差异</h2>
+                        <span class="kicker">RECONCILE DIFF</span>
+                    </div>
+                    <span class="module-status module-status-live">已接入</span>
+                </header>
+
+                <p class="module-desc">
+                    展示最近一次对账快照：初始库存、DB 已售、Redis 库存、在途台账与差异条目。
+                </p>
+
+                <form class="settle-form reconcile-form" @submit.prevent="queryDiff">
+                    <label class="reconcile-field">
+                        <span>券 ID</span>
+                        <input v-model="reconcileVoucherId" type="text" inputmode="numeric" placeholder="例如 1">
+                    </label>
+                    <div class="reconcile-actions">
+                        <button class="btn btn-primary btn-small" type="submit" :disabled="reconcileLoading">
+                            {{ reconcileLoading ? '查询中…' : '查询差异' }}
+                        </button>
+                        <button class="btn btn-quiet btn-small" type="button" :disabled="reconcileBusy" @click="runReconcile">
+                            {{ reconcileBusy ? '对账中…' : '触发对账' }}
+                        </button>
+                    </div>
+                </form>
+
+                <p v-if="reconcileError" class="settle-error" role="alert">{{ reconcileError }}</p>
+                <p v-else-if="reconcileForbidden" class="settle-hint">当前账号无管理员权限，请使用管理员账号登录。</p>
+                <p v-else-if="reconcileNotFound" class="settle-hint">该券暂无对账快照，请先触发一次对账。</p>
+
+                <div v-if="reconcileData" class="settle-result">
+                    <div class="settle-meta">
+                        <span class="num">{{ reconcileData.statTime }}</span>
+                        <span v-if="reconcileData.diffType" class="stamp stamp-pending">{{ reconcileData.diffType }}</span>
+                    </div>
+                    <div class="preview-row settle-row">
+                        <span>初始库存<br><strong class="num">{{ reconcileData.initStock }}</strong></span>
+                        <span>DB 已售<br><strong class="num">{{ reconcileData.dbSold }}</strong></span>
+                        <span>Redis 库存<br><strong class="num">{{ reconcileData.redisStock }}</strong></span>
+                        <span>在途 / 差异<br><strong class="num">{{ reconcileData.inFlight }} / {{ reconcileData.diff }}</strong></span>
+                    </div>
+                    <ul v-if="reconcileData.details && reconcileData.details.length" class="diff-list">
+                        <li v-for="(item, index) in reconcileData.details" :key="index">
+                            <span>{{ item.reason }}</span>
+                            <span class="num">order {{ item.orderId ?? '—' }} / user {{ item.userId ?? '—' }}</span>
+                        </li>
+                    </ul>
+                    <p v-else class="settle-hint">无差异明细</p>
+                </div>
+
+                <div class="module-foot">
+                    <code>GET /api/v1/admin/reconcile/diff</code>
                 </div>
             </section>
 
@@ -381,6 +496,44 @@ async function confirmDaily() {
 .settle-form button {
     grid-column: 1 / -1;
     min-height: 34px;
+}
+
+.reconcile-form {
+    grid-template-columns: 1fr;
+}
+
+.reconcile-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.reconcile-actions .btn {
+    flex: 1;
+    min-height: 32px;
+}
+
+.diff-list {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+}
+
+.diff-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 10px;
+}
+
+.diff-list .num {
+    overflow: hidden;
+    color: var(--ink-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .settle-error {

@@ -148,8 +148,18 @@ export const api = {
         return request(`/settlement/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
     },
 
-    getReconcileDiff() {
-        return notImplemented('GET /api/v1/admin/reconcile/diff');
+    runReconcile(voucherId) {
+        const query = voucherId === undefined || voucherId === null || voucherId === ''
+            ? ''
+            : `?voucherId=${encodeURIComponent(voucherId)}`;
+        return request(`/admin/reconcile/run${query}`, { method: 'POST' });
+    },
+
+    getReconcileDiff(voucherId) {
+        const query = voucherId === undefined || voucherId === null || voucherId === ''
+            ? ''
+            : `?voucherId=${encodeURIComponent(voucherId)}`;
+        return request(`/admin/reconcile/diff${query}`);
     },
 
     listPublish() {

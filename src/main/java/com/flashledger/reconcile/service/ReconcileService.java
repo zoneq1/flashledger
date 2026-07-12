@@ -1,7 +1,10 @@
 package com.flashledger.reconcile.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flashledger.common.BizException;
+import com.flashledger.common.ResultCode;
 import com.flashledger.infra.metrics.OrderMetrics;
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.mapper.VoucherOrderMapper;
@@ -9,6 +12,7 @@ import com.flashledger.reconcile.domain.DiffItem;
 import com.flashledger.reconcile.domain.DiffType;
 import com.flashledger.reconcile.domain.ReconcileSnapshot;
 import com.flashledger.reconcile.domain.ReconcileSummary;
+import com.flashledger.reconcile.dto.ReconcileDiffVO;
 import com.flashledger.reconcile.mapper.ReconcileSnapshotMapper;
 import com.flashledger.voucher.domain.SeckillVoucher;
 import com.flashledger.voucher.domain.Voucher;
@@ -87,6 +91,40 @@ public class ReconcileService {
      */
     public ReconcileSummary reconcileAll() {
         return reconcile(null);
+    }
+
+    /**
+     * 查询单券最近一次对账快照及差异明细；无快照返回 404。
+     */
+    public ReconcileDiffVO diff(Long voucherId) {
+        if (voucherId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "缺少 voucherId");
+        }
+        ReconcileSnapshot snapshot = snapshotMapper.selectLatest(voucherId);
+        if (snapshot == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "暂无对账快照");
+        }
+        List<DiffItem> details = new ArrayList<>();
+        String detailJson = snapshot.getDetail();
+        if (detailJson != null && !detailJson.isBlank()) {
+            try {
+                details = objectMapper.readValue(detailJson, new TypeReference<List<DiffItem>>() {
+                });
+            } catch (JsonProcessingException e) {
+                log.warn("对账 detail 解析失败，voucherId={}，snapshotId={}",
+                        voucherId, snapshot.getId(), e);
+            }
+        }
+        return new ReconcileDiffVO(
+                snapshot.getVoucherId(),
+                snapshot.getStatTime(),
+                snapshot.getInitStock(),
+                snapshot.getDbSold(),
+                snapshot.getRedisStock(),
+                snapshot.getInFlight(),
+                snapshot.getDiff(),
+                snapshot.getDiffType(),
+                details);
     }
 
     /**

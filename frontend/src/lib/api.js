@@ -162,8 +162,22 @@ export const api = {
         return request(`/admin/reconcile/diff${query}`);
     },
 
-    listPublish() {
-        return notImplemented('GET /api/v1/admin/voucher/list');
+    getAdminVouchers(shopId) {
+        const query = shopId === undefined || shopId === null || shopId === ''
+            ? ''
+            : `?shopId=${encodeURIComponent(shopId)}`;
+        return request(`/admin/voucher/list${query}`);
+    },
+
+    createVoucher(payload) {
+        return request('/admin/voucher', { method: 'POST', body: payload });
+    },
+
+    publishVoucher(id, action) {
+        return request(`/admin/voucher/${encodeURIComponent(id)}/publish`, {
+            method: 'POST',
+            body: { action }
+        });
     },
 
     verify(payload) {

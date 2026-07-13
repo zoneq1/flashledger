@@ -32,6 +32,15 @@ public class VoucherBloom {
         this.voucherMapper = voucherMapper;
     }
 
+    /**
+     * 新创建的券写入布隆过滤器，避免首次查询被误判为不存在。
+     */
+    public void add(Long id) {
+        for (int offset : offsets(id)) {
+            redis.opsForValue().setBit(KEY, offset, true);
+        }
+    }
+
     public boolean mightContain(Long id) {
         ensureWarm();
         for (int offset : offsets(id)) {

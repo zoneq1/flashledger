@@ -21,6 +21,14 @@ public interface VoucherMapper extends BaseMapper<Voucher> {
     int updateStatus(@Param("id") Long id, @Param("status") int status);
 
     /**
+     * 按期望状态条件更新，发布/下架并发时由该 CAS 裁决。
+     */
+    @Update("UPDATE tb_voucher SET status = #{to} WHERE id = #{id} AND status = #{from}")
+    int updateStatusIf(@Param("id") Long id,
+                       @Param("from") int from,
+                       @Param("to") int to);
+
+    /**
      * 普通券扣库存：条件更新保证不超卖，校验类型、状态与活动时间。
      */
     @Update("UPDATE tb_voucher SET stock = stock - 1, sold = sold + 1 "

@@ -37,6 +37,13 @@ public class VoucherCache {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * 删除券详情缓存，发布/下架后让下一次读取回源。
+     */
+    public void evict(Long id) {
+        redis.delete(KEY_PREFIX + id);
+    }
+
     public VoucherDetailVO get(Long id, Function<Long, VoucherDetailVO> loader) {
         String key = KEY_PREFIX + id;
         String json = redis.opsForValue().get(key);

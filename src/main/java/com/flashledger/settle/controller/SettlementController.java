@@ -1,6 +1,7 @@
 package com.flashledger.settle.controller;
 
 import com.flashledger.common.Result;
+import com.flashledger.settle.dto.OrderFlowPageVO;
 import com.flashledger.settle.dto.SettlementDailyVO;
 import com.flashledger.settle.service.SettlementService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 
 /**
- * 商户日结单接口：查询与确认均仅管理员可用（角色在 Service 内校验）。
+ * 商户日结单与流水接口：查询管理员或绑定商户可用，确认仅管理员（角色在 Service 内校验）。
  */
 @RestController
 @RequestMapping("/api/v1/settlement")
@@ -34,6 +35,19 @@ public class SettlementController {
             @RequestParam Long shopId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return Result.ok(settlementService.getDaily(shopId, date));
+    }
+
+    /**
+     * 商户流水分页：date 可选，按订单下单时间自然日筛选，date 格式 yyyy-MM-dd。
+     */
+    @GetMapping("/orders")
+    public Result<OrderFlowPageVO> orders(
+            @RequestParam Long shopId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return Result.ok(settlementService.orders(shopId, date, status, page, size));
     }
 
     /**

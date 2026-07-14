@@ -8,12 +8,20 @@ const router = useRouter();
 const today = todayLabel();
 const userName = computed(() => authState.user?.name || '演示用户');
 
-const nav = [
-    { to: '/home', idx: '01', label: '首页' },
-    { to: '/orders', idx: '02', label: '订单' },
-    { to: '/verify', idx: '03', label: '核销' },
-    { to: '/admin', idx: '04', label: '后台' }
-];
+const nav = computed(() => {
+    const items = [
+        { to: '/home', idx: '01', label: '首页' },
+        { to: '/orders', idx: '02', label: '订单' },
+        { to: '/verify', idx: '03', label: '核销' }
+    ];
+    if (authState.user?.role === 2) {
+        items.push({ to: '/merchant', idx: '04', label: '商户工作台' });
+    }
+    if (authState.user?.role === 1) {
+        items.push({ to: '/admin', idx: '04', label: '后台' });
+    }
+    return items;
+});
 
 function signOut() {
     logout();

@@ -5,7 +5,7 @@ import { login } from '../lib/auth';
 import { notify } from '../lib/ui';
 
 const router = useRouter();
-const phone = ref('13900000001');
+const phone = ref('13800000000');
 const code = ref('123456');
 const loading = ref(false);
 const error = ref('');
@@ -22,9 +22,9 @@ async function submit() {
     }
     loading.value = true;
     try {
-        await login(phone.value.trim(), code.value.trim());
+        const result = await login(phone.value.trim(), code.value.trim());
         notify('已入场，欢迎来到清算台', 'success');
-        router.replace('/home');
+        router.replace(result.user?.role === 2 ? '/merchant' : '/home');
     } catch (err) {
         error.value = err.message || '登录失败';
     } finally {
@@ -125,11 +125,11 @@ async function submit() {
 
                 <div class="login-foot">
                     <span>DEMO ACCESS</span>
-                    <span class="num">13900000001 / 123456</span>
+                    <span class="num">13800000000 / 13700000000 / 13900000000 · 123456</span>
                 </div>
 
                 <p class="login-note">
-                    核销台与后台在 W4 接入；当前入口不伪造核销与结算结果。
+                    普通用户 13800000000、商户 13700000000（绑定 1 号店）、管理员 13900000000，验证码均为 123456。
                 </p>
             </div>
         </section>

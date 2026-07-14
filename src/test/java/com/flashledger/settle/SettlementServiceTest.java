@@ -3,6 +3,7 @@ package com.flashledger.settle;
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
 import com.flashledger.infra.web.AuthContext;
+import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.settle.domain.SettlementDaily;
 import com.flashledger.settle.dto.SettlementDailyVO;
 import com.flashledger.settle.mapper.SettlementDailyMapper;
@@ -46,13 +47,15 @@ class SettlementServiceTest {
     @Mock
     private SettlementDailyMapper settlementDailyMapper;
     @Mock
+    private VoucherOrderMapper voucherOrderMapper;
+    @Mock
     private UserMapper userMapper;
 
     private SettlementService service;
 
     @BeforeEach
     void setUp() {
-        service = new SettlementService(settlementDailyMapper, userMapper);
+        service = new SettlementService(settlementDailyMapper, voucherOrderMapper, userMapper);
         AuthContext.setUserId(1L);
     }
 

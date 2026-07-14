@@ -6,6 +6,7 @@ import VoucherView from './views/VoucherView.vue';
 import OrdersView from './views/OrdersView.vue';
 import VerifyView from './views/VerifyView.vue';
 import AdminView from './views/AdminView.vue';
+import MerchantView from './views/MerchantView.vue';
 
 const routes = [
     { path: '/', redirect: '/home' },
@@ -14,7 +15,8 @@ const routes = [
     { path: '/voucher/:id', name: 'voucher', component: VoucherView },
     { path: '/orders', name: 'orders', component: OrdersView },
     { path: '/verify', name: 'verify', component: VerifyView },
-    { path: '/admin', name: 'admin', component: AdminView },
+    { path: '/merchant', name: 'merchant', component: MerchantView, meta: { requiresMerchant: true } },
+    { path: '/admin', name: 'admin', component: AdminView, meta: { requiresAdmin: true } },
     { path: '/:pathMatch(.*)*', redirect: '/home' }
 ];
 
@@ -32,6 +34,13 @@ router.beforeEach((to) => {
         return { name: 'login' };
     }
     if (authed && to.name === 'login') {
+        return { name: authState.user?.role === 2 ? 'merchant' : 'home' };
+    }
+    // 角色页面按登录返回的 role 做前端拦截，服务端仍会二次校验
+    if (to.meta.requiresAdmin && authState.user?.role !== 1) {
+        return { name: 'home' };
+    }
+    if (to.meta.requiresMerchant && authState.user?.role !== 2) {
         return { name: 'home' };
     }
     return true;

@@ -99,7 +99,8 @@ mvn spring-boot:run
 | 手机号 | 角色 | 用途 |
 | --- | --- | --- |
 | `13800000000` | 普通用户 | 下单、支付、取消/退款、查看订单 |
-| `13900000000` | 管理员 | 核销台、日结单查询与确认 |
+| `13900000000` | 管理员 | 核销台（任意店铺）、日结单查询与确认 |
+| `13700000000` | 商户（绑定店铺 1） | 仅本店核销、本店日结单与流水查询，不能确认日结 |
 
 ## 主要接口
 
@@ -116,8 +117,9 @@ mvn spring-boot:run
 | POST | `/api/v1/order/{orderId}/pay` | 支付 |
 | POST | `/api/v1/order/{orderId}/cancel` | 取消未支付订单 |
 | POST | `/api/v1/order/{orderId}/refund` | 申请退款（2→5，异步完成 5→6） |
-| POST | `/api/v1/verify` | 管理员核销（`verifyCode` + `shopId`） |
-| GET | `/api/v1/settlement/daily` | 管理员查询日结（`shopId` + `date`） |
+| POST | `/api/v1/verify` | 管理员或绑定商户核销（`verifyCode` + `shopId`） |
+| GET | `/api/v1/settlement/daily` | 管理员或绑定商户查询日结（`shopId` + `date`） |
+| GET | `/api/v1/settlement/orders` | 管理员或绑定商户查询流水（`shopId`、`date`、`status`、`page`、`size`） |
 | POST | `/api/v1/settlement/{id}/confirm` | 管理员确认并锁定日结单 |
 
 登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。
@@ -132,7 +134,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 107 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账等）。
+当前基线为 120 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
 
 ## 指标与边界
 

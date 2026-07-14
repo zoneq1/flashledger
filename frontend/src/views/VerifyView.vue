@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue';
 import { api } from '../lib/api';
+import { authState } from '../lib/auth';
 import { notify } from '../lib/ui';
 
 const shops = ref([]);
@@ -10,12 +11,16 @@ const error = ref('');
 const busy = ref(false);
 const loadingShops = ref(false);
 const result = ref(null);
+const lockedShop = Boolean(authState.user?.role === 2 && authState.user?.shopId);
 
 onMounted(async () => {
     loadingShops.value = true;
     try {
         const list = await api.listShops();
-        shops.value = list || [];
+        // 商户角色只展示绑定店铺，核销时仍由服务端校验归属
+        shops.value = lockedShop
+            ? (list || []).filter((shop) => shop.id === authState.user.shopId)
+            : (list || []);
         if (shops.value.length && !shopId.value) {
             shopId.value = String(shops.value[0].id);
         }
@@ -60,7 +65,7 @@ async function submit() {
             <p class="kicker">VERIFY DESK / 03</p>
             <h1>把票交回柜台，<br><em>让它完成一次履约。</em></h1>
             <p class="lede">
-                核销台面向商户。选择门店并输入 12 位核销码，服务端会校验状态机与归属；
+                核销台面向管理员与绑定商户。选择门店并输入 12 位核销码，服务端会校验角色、状态机与归属；
                 只有已支付（PAID）的订单允许核销。
             </p>
         </header>
@@ -74,7 +79,7 @@ async function submit() {
 
                 <label class="code-field">
                     <span>核销门店</span>
-                    <select v-model="shopId" name="shopId" :disabled="loadingShops || shops.length === 0">
+                    <select v-model="shopId" name="shopId" :disabled="loadingShops || shops.length === 0 || lockedShop">
                         <option v-if="shops.length === 0" value="">{{ loadingShops ? '加载中…' : '暂无门店' }}</option>
                         <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
                     </select>

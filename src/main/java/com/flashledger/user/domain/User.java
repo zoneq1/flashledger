@@ -18,6 +18,7 @@ public class User {
     private String password;
     private String nickName;
     private Integer role;
+    private Long shopId;
     private String icon;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
@@ -60,6 +61,14 @@ public class User {
 
     public void setRole(Integer role) {
         this.role = role;
+    }
+
+    public Long getShopId() {
+        return shopId;
+    }
+
+    public void setShopId(Long shopId) {
+        this.shopId = shopId;
     }
 
     public String getIcon() {

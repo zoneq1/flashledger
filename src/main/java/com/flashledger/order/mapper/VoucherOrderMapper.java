@@ -1,7 +1,9 @@
 package com.flashledger.order.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashledger.order.domain.VoucherOrder;
+import com.flashledger.order.dto.OrderFlowRow;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -68,4 +70,24 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
             + "ORDER BY create_time LIMIT #{limit}")
     List<Long> selectTimeoutIds(@Param("before") LocalDateTime before,
                                 @Param("limit") int limit);
+
+    /**
+     * 商户流水分页：按券所属店铺过滤，date 口径为下单时间的自然日，按下单时间倒序。
+     */
+    @Select("<script>"
+            + "SELECT o.id AS orderId, o.voucher_id AS voucherId, v.title AS voucherTitle, "
+            + "o.amount AS amount, o.status AS status, o.create_time AS createTime, "
+            + "o.pay_time AS payTime, o.use_time AS useTime, o.refund_time AS refundTime "
+            + "FROM tb_voucher_order o JOIN tb_voucher v ON v.id = o.voucher_id "
+            + "WHERE v.shop_id = #{shopId} "
+            + "<if test='status != null'>AND o.status = #{status} </if>"
+            + "<if test='start != null'>AND o.create_time &gt;= #{start} "
+            + "AND o.create_time &lt; #{end} </if>"
+            + "ORDER BY o.create_time DESC, o.id DESC"
+            + "</script>")
+    Page<OrderFlowRow> selectFlowPage(Page<OrderFlowRow> page,
+                                      @Param("shopId") Long shopId,
+                                      @Param("start") LocalDateTime start,
+                                      @Param("end") LocalDateTime end,
+                                      @Param("status") Integer status);
 }

@@ -29,6 +29,7 @@ import java.util.Map;
 public class VerifyService {
 
     private static final int ADMIN_ROLE = 1;
+    private static final int MERCHANT_ROLE = 2;
     private static final int STATUS_USED = 3;
     private static final int STATUS_PAID = 2;
     private static final String PREEMPT_KEY_PREFIX = "seckill:verify:used:";
@@ -65,10 +66,10 @@ public class VerifyService {
     }
 
     /**
-     * 核销入口：仅管理员；校验券归属 → 预占券码 → 事务内 CAS + 写 SETTLE 消息。
+     * 核销入口：管理员或绑定该店铺的商户；校验券归属 → 预占券码 → 事务内 CAS + 写 SETTLE 消息。
      */
     public VerifyVO verify(VerifyRequest request) {
-        requireAdmin();
+        requireVerifier(request.shopId());
 
         VoucherOrder order = verifyMapper.selectByVerifyCode(request.verifyCode());
         if (order == null) {
@@ -117,15 +118,27 @@ public class VerifyService {
         return new VerifyVO(String.valueOf(order.getId()), STATUS_USED, useTime.format(FORMATTER));
     }
 
-    private void requireAdmin() {
+    /**
+     * 管理员可核销任意店铺；商户仅可核销绑定店铺；普通用户拒绝。
+     */
+    private void requireVerifier(Long shopId) {
         Long userId = AuthContext.getUserId();
         if (userId == null) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }
         User user = userMapper.selectById(userId);
-        if (user == null || !Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN);
+        if (user == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED);
         }
+        if (Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
+            return;
+        }
+        if (Integer.valueOf(MERCHANT_ROLE).equals(user.getRole())
+                && user.getShopId() != null
+                && user.getShopId().equals(shopId)) {
+            return;
+        }
+        throw new BizException(ResultCode.FORBIDDEN);
     }
 
     private BizException statusException(Integer status) {

@@ -1,9 +1,14 @@
 package com.flashledger.settle.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
 import com.flashledger.infra.web.AuthContext;
+import com.flashledger.order.dto.OrderFlowRow;
+import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.settle.domain.SettlementDaily;
+import com.flashledger.settle.dto.OrderFlowPageVO;
+import com.flashledger.settle.dto.OrderFlowVO;
 import com.flashledger.settle.dto.SettlementDailyVO;
 import com.flashledger.settle.mapper.SettlementDailyMapper;
 import com.flashledger.user.domain.User;
@@ -15,6 +20,8 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -26,21 +33,27 @@ public class SettlementService {
     private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
     private static final int ADMIN_ROLE = 1;
+    private static final int MERCHANT_ROLE = 2;
+    private static final DateTimeFormatter FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final SettlementDailyMapper settlementDailyMapper;
+    private final VoucherOrderMapper voucherOrderMapper;
     private final UserMapper userMapper;
 
     public SettlementService(SettlementDailyMapper settlementDailyMapper,
+                             VoucherOrderMapper voucherOrderMapper,
                              UserMapper userMapper) {
         this.settlementDailyMapper = settlementDailyMapper;
+        this.voucherOrderMapper = voucherOrderMapper;
         this.userMapper = userMapper;
     }
 
     /**
-     * 查询指定商户某日的日结单，仅管理员可用；无记录返回 40400。
+     * 查询指定商户某日的日结单：管理员可查任意店铺，商户仅可查绑定店铺；无记录返回 40400。
      */
     public SettlementDailyVO getDaily(Long shopId, LocalDate date) {
-        requireAdmin();
+        requireShopAccess(shopId);
         if (shopId == null || date == null) {
             throw new BizException(ResultCode.PARAM_INVALID, "shopId 与 date 不能为空");
         }
@@ -72,6 +85,40 @@ public class SettlementService {
             rebuildDaily(shopId, date);
         }
         return shopIds.size();
+    }
+
+    /**
+     * 商户流水查询：管理员可查任意店铺，商户仅可查绑定店铺；
+     * date 按订单 create_time 自然日筛选，缺省表示不限日期，按下单时间倒序分页。
+     */
+    public OrderFlowPageVO orders(Long shopId, LocalDate date, Integer status, int pageNo, int size) {
+        requireShopAccess(shopId);
+        if (shopId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "shopId 不能为空");
+        }
+        if (status != null && (status < 1 || status > 6)) {
+            throw new BizException(ResultCode.PARAM_INVALID, "status 取值 1-6");
+        }
+        int safePage = Math.max(pageNo, 1);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        LocalDateTime start = date == null ? null : date.atStartOfDay();
+        LocalDateTime end = date == null ? null : date.plusDays(1).atStartOfDay();
+        Page<OrderFlowRow> page = voucherOrderMapper.selectFlowPage(
+                new Page<>(safePage, safeSize), shopId, start, end, status);
+        List<OrderFlowVO> records = new ArrayList<>(page.getRecords().size());
+        for (OrderFlowRow row : page.getRecords()) {
+            records.add(new OrderFlowVO(
+                    String.valueOf(row.getOrderId()),
+                    row.getVoucherId(),
+                    row.getVoucherTitle(),
+                    row.getAmount(),
+                    row.getStatus(),
+                    format(row.getCreateTime()),
+                    format(row.getPayTime()),
+                    format(row.getUseTime()),
+                    format(row.getRefundTime())));
+        }
+        return new OrderFlowPageVO(records, page.getTotal(), safePage, safeSize);
     }
 
     /**
@@ -152,13 +199,41 @@ public class SettlementService {
     }
 
     private void requireAdmin() {
+        User user = requireLogin();
+        if (!Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
+    }
+
+    /**
+     * 管理员可访问任意店铺；商户仅可访问绑定的店铺；其他角色拒绝。
+     */
+    private void requireShopAccess(Long shopId) {
+        User user = requireLogin();
+        if (Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
+            return;
+        }
+        if (Integer.valueOf(MERCHANT_ROLE).equals(user.getRole())
+                && user.getShopId() != null
+                && user.getShopId().equals(shopId)) {
+            return;
+        }
+        throw new BizException(ResultCode.FORBIDDEN);
+    }
+
+    private User requireLogin() {
         Long userId = AuthContext.getUserId();
         if (userId == null) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }
         User user = userMapper.selectById(userId);
-        if (user == null || !Integer.valueOf(ADMIN_ROLE).equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN);
+        if (user == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED);
         }
+        return user;
+    }
+
+    private String format(LocalDateTime time) {
+        return time == null ? null : time.format(FORMATTER);
     }
 }

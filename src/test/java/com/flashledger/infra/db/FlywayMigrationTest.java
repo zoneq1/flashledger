@@ -67,8 +67,8 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1..V8 + V9 商户日结单
-        assertThat(migrations).isEqualTo(9);
+        // V1..V9 商户日结单 + V10 商户角色与店铺绑定
+        assertThat(migrations).isEqualTo(10);
     }
 
     @Test
@@ -83,7 +83,11 @@ class FlywayMigrationTest {
         assertThat(columns("tb_settlement_daily")).contains(
                 "id", "shop_id", "stat_date", "order_count", "used_amount",
                 "refund_amount", "net_amount", "status", "create_time");
-        assertThat(columns("tb_user")).contains("role");
+        assertThat(columns("tb_user")).contains("role", "shop_id");
+        Integer merchant = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tb_user WHERE phone = '13700000000' AND role = 2 AND shop_id = 1",
+                Integer.class);
+        assertThat(merchant).isEqualTo(1);
         Integer ordinary = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM tb_voucher WHERE type = 0 AND stock > 0", Integer.class);
         assertThat(ordinary).isEqualTo(3);

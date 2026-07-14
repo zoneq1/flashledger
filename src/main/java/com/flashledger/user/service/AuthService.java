@@ -55,7 +55,8 @@ public class AuthService {
                 String.valueOf(user.getId()),
                 Duration.ofMinutes(tokenTtlMinutes));
 
-        return new LoginResponse(token, new LoginResponse.UserVO(user.getId(), user.getNickName()));
+        return new LoginResponse(token, new LoginResponse.UserVO(
+                user.getId(), user.getNickName(), user.getRole(), user.getShopId()));
     }
 
     private User findByPhone(String phone) {

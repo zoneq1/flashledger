@@ -144,6 +144,21 @@ export const api = {
         return request(`/settlement/daily${query}`);
     },
 
+    getSettlementOrders(shopId, date, status, page = 1, size = 10) {
+        const params = new URLSearchParams({
+            shopId: String(shopId),
+            page: String(page),
+            size: String(size)
+        });
+        if (date) {
+            params.set('date', date);
+        }
+        if (status !== undefined && status !== null && status !== '' && status !== 'ALL') {
+            params.set('status', String(status));
+        }
+        return request(`/settlement/orders?${params.toString()}`);
+    },
+
     confirmSettlement(id) {
         return request(`/settlement/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
     },

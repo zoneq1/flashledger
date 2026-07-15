@@ -52,7 +52,7 @@ src/main/java/com/flashledger/
   reconcile/   库存对账与快照
   infra/       Redis、MQ、本地消息表、拦截器、指标、定时任务
 src/main/resources/
-  db/migration/     Flyway 迁移（V1–V9）
+  db/migration/     Flyway 迁移（V1–V10）
   lua/              Redis 原子脚本
 frontend/           Vue 3 演示前端（Vite 构建到 static/）
 deploy/             docker-compose、broker.conf、Nginx edge 配置、.env.example
@@ -135,6 +135,20 @@ mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
 当前基线为 120 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
+
+## 预检、一键验收与 CI
+
+```bash
+# 启动前预检：工具链、deploy/.env、compose 配置、四容器 healthy
+bash scripts/preflight.sh
+
+# 端到端验收：独立端口启动 App，真实 MQ 跑通
+# 登录 → 创建并发布秒杀券 → 秒杀落库 → 支付 → 核销 → 日结确认 → 对账
+bash scripts/e2e.sh
+```
+
+- `e2e.sh` 默认使用 18080 端口（避免与已运行的 8080 冲突），App 日志写入 `target/e2e-app.log`，可用 `E2E_PORT`、`E2E_LOG` 覆盖。
+- `.github/workflows/ci.yml` 在 push / pull_request 时构建前端并执行 `mvn -B -q verify`（集成测试依赖 Runner 自带的 Docker）。
 
 ## 指标与边界
 

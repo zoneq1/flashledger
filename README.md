@@ -56,8 +56,15 @@ src/main/resources/
   lua/              Redis 原子脚本
 frontend/           Vue 3 演示前端（Vite 构建到 static/）
 deploy/             docker-compose、broker.conf、Nginx edge 配置、.env.example
-docs/               压测报告、压测校准、故障注入记录
+docs/               设计文档、MQ 选型 ADR、压测报告、压测校准、故障注入记录
 ```
+
+## 文档导航
+
+- [设计文档（仓库内唯一真源）](docs/design.md)
+- [MQ 选型 ADR](docs/adr-001-mq.md)
+- [压测报告](docs/benchmark-report.md) · [压测校准](docs/benchmark-calibration.md)
+- [故障注入与恢复演练](docs/fault-injection.md)
 
 ## 快速启动
 
@@ -149,6 +156,14 @@ bash scripts/e2e.sh
 
 - `e2e.sh` 默认使用 18080 端口（避免与已运行的 8080 冲突），App 日志写入 `target/e2e-app.log`，可用 `E2E_PORT`、`E2E_LOG` 覆盖。
 - `.github/workflows/ci.yml` 在 push / pull_request 时构建前端并执行 `mvn -B -q verify`（集成测试依赖 Runner 自带的 Docker）。
+
+## 非目标
+
+- 不做与券交易履约无关的社交内容模块，不提供对应接口与表结构。
+- 不引入 Elasticsearch / K8s / 分库分表。
+- MQ 只做单 Master + 异步刷盘，不做主从同步、多副本、事务消息。
+- 不做真实支付渠道：支付网关用 mock。
+- 不做多机房 / 多活。
 
 ## 指标与边界
 

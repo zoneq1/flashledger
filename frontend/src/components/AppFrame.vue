@@ -32,7 +32,7 @@ function signOut() {
 <template>
     <div class="shell">
         <aside class="spine" aria-label="主导航">
-            <RouterLink class="spine-brand" to="/home" aria-label="FlashLedger 首页">
+            <RouterLink class="spine-brand" to="/home" aria-label="闪券 FlashLedger 首页">
                 <span class="brand-mark">F</span>
                 <span class="brand-word">FLASH LEDGER</span>
             </RouterLink>

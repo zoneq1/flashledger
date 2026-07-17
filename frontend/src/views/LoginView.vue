@@ -35,7 +35,7 @@ async function submit() {
 
 <template>
     <div class="login-stage">
-        <section class="poster" aria-label="FlashLedger 介绍">
+        <section class="poster" aria-label="闪券 FlashLedger 介绍">
             <div class="poster-top">
                 <span class="serial">FLASH LEDGER / CLEARING HOUSE</span>
                 <span class="serial poster-no">NO. 0001</span>
@@ -78,7 +78,7 @@ async function submit() {
                 <div class="login-brand">
                     <span class="brand-mark">F</span>
                     <div>
-                        <strong>FlashLedger</strong>
+                        <strong>闪券 FlashLedger</strong>
                         <span class="login-brand-sub">清算台入口</span>
                     </div>
                 </div>

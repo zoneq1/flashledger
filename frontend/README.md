@@ -1,4 +1,4 @@
-# FlashLedger 前端
+# 闪券 FlashLedger 前端
 
 Vue 3 + Vite 的演示前端，构建产物输出到 `src/main/resources/static`。
 

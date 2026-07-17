@@ -48,4 +48,10 @@ public interface RefundOrderMapper extends BaseMapper<RefundOrder> {
     @Update("UPDATE tb_refund_order SET retry_count = retry_count + 1 "
             + "WHERE id = #{id} AND status = 0")
     int incrementRetryCount(@Param("id") Long id);
+
+    /**
+     * 积压退款数：待执行（status=0）的退款单条数。
+     */
+    @Select("SELECT COUNT(*) FROM tb_refund_order WHERE status = 0")
+    long countPending();
 }

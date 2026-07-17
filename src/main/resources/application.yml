@@ -32,6 +32,8 @@ flashledger:
     # 活动券台账/库存差采样间隔
     sample-interval-ms: 15000
     sample-initial-delay-ms: 15000
+    # MQ Admin 指标采样使用的管理端消费组
+    mq-admin-group: fl-metrics-admin
   auth:
     # 登录 token 在 Redis 中的滑动有效期
     token-ttl-minutes: 30

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 核心指标门面：集中定义指标名与标签，避免业务代码直接拼 Micrometer API。
@@ -25,6 +26,10 @@ public class OrderMetrics {
     private final Map<String, DistributionSummary> summaries = new ConcurrentHashMap<>();
     private final Map<Long, AtomicInteger> pendSizes = new ConcurrentHashMap<>();
     private final Map<Long, AtomicInteger> stockDiffs = new ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> mqLags = new ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> mqRetrySizes = new ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> dlqSizes = new ConcurrentHashMap<>();
+    private final AtomicLong refundPending = new AtomicLong();
 
     public OrderMetrics(MeterRegistry registry) {
         this.registry = registry;
@@ -49,6 +54,14 @@ public class OrderMetrics {
         }
         for (String result : List.of("allowed", "rejected")) {
             counter("fl_ratelimit_requests_total", "result", result);
+        }
+        Gauge.builder("fl_refund_pending", refundPending, AtomicLong::doubleValue)
+                .description("积压退款数（tb_refund_order status=0）")
+                .register(registry);
+        for (String job : List.of("app", "mq")) {
+            for (String result : List.of("success", "failed")) {
+                counter("fl_metrics_sample_total", "job", job, "result", result);
+            }
         }
     }
 
@@ -165,10 +178,83 @@ public class OrderMetrics {
         counter("fl_timeout_cancel_scan_total", "hit", Boolean.toString(hit)).increment();
     }
 
+    /**
+     * MQ 消费堆积（maxOffset - consumerOffset），按 topic + group 标签。
+     */
+    public void mqConsumeLag(String topic, String group, long lag) {
+        mqLags.computeIfAbsent(topic + "|" + group, key -> registerGauge(
+                        "fl_mq_consume_lag", "MQ 消费堆积（maxOffset - consumerOffset）",
+                        "topic", topic, "group", group))
+                .set(lag);
+    }
+
+    /**
+     * %RETRY% 重试主题消息总量，按消费组标签。
+     */
+    public void mqRetryTopicSize(String group, long size) {
+        mqRetrySizes.computeIfAbsent(group, key -> registerGauge(
+                        "fl_mq_retry_topic_size", "%RETRY% 重试主题消息总量",
+                        "group", group))
+                .set(size);
+    }
+
+    /**
+     * 死信主题消息总量，按 topic 标签。
+     */
+    public void dlqSize(String topic, long size) {
+        dlqSizes.computeIfAbsent(topic, key -> registerGauge(
+                        "fl_dlq_size", "死信主题消息总量",
+                        "topic", topic))
+                .set(size);
+    }
+
+    /**
+     * 积压退款数：退款单 status=0 的条数。
+     */
+    public void refundPending(long count) {
+        refundPending.set(count);
+    }
+
+    /**
+     * 采样任务结果：job=app/mq，result=success/failed。
+     */
+    public void sampleResult(String job, String result) {
+        counter("fl_metrics_sample_total", "job", job, "result", result).increment();
+    }
+
+    private AtomicLong registerGauge(String name, String description,
+                                     String tagKey, String tagValue) {
+        AtomicLong value = new AtomicLong();
+        Gauge.builder(name, value, AtomicLong::doubleValue)
+                .description(description)
+                .tag(tagKey, tagValue)
+                .register(registry);
+        return value;
+    }
+
+    private AtomicLong registerGauge(String name, String description,
+                                     String tagKey, String tagValue,
+                                     String tagKey2, String tagValue2) {
+        AtomicLong value = new AtomicLong();
+        Gauge.builder(name, value, AtomicLong::doubleValue)
+                .description(description)
+                .tags(tagKey, tagValue, tagKey2, tagValue2)
+                .register(registry);
+        return value;
+    }
+
     private Counter counter(String name, String tagKey, String tagValue) {
         String key = name + "|" + tagKey + "|" + tagValue;
         return counters.computeIfAbsent(key, ignored -> Counter.builder(name)
                 .tag(tagKey, tagValue)
+                .register(registry));
+    }
+
+    private Counter counter(String name, String tagKey, String tagValue,
+                            String tagKey2, String tagValue2) {
+        String key = name + "|" + tagKey + "|" + tagValue + "|" + tagKey2 + "|" + tagValue2;
+        return counters.computeIfAbsent(key, ignored -> Counter.builder(name)
+                .tags(tagKey, tagValue, tagKey2, tagValue2)
                 .register(registry));
     }
 }

@@ -54,4 +54,24 @@ class OrderMetricsTest {
         assertEquals(1.0, registry.get("fl_timeout_cancel_scan_total")
                 .tag("hit", "true").counter().count());
     }
+
+    @Test
+    void mqRefundAndSampleMetricsAreTagged() {
+        metrics.mqConsumeLag("fl-order-topic", "fl-order-consumer", 12);
+        metrics.mqRetryTopicSize("fl-order-consumer", 3);
+        metrics.dlqSize("%DLQ%fl-order-consumer", 1);
+        metrics.refundPending(4);
+        metrics.sampleResult("mq", "success");
+
+        assertEquals(12.0, registry.get("fl_mq_consume_lag")
+                .tags("topic", "fl-order-topic", "group", "fl-order-consumer")
+                .gauge().value());
+        assertEquals(3.0, registry.get("fl_mq_retry_topic_size")
+                .tag("group", "fl-order-consumer").gauge().value());
+        assertEquals(1.0, registry.get("fl_dlq_size")
+                .tag("topic", "%DLQ%fl-order-consumer").gauge().value());
+        assertEquals(4.0, registry.get("fl_refund_pending").gauge().value());
+        assertEquals(1.0, registry.get("fl_metrics_sample_total")
+                .tags("job", "mq", "result", "success").counter().count());
+    }
 }

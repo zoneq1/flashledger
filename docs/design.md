@@ -947,13 +947,15 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 | `fl_stock_drift_total` | Counter | `voucher` | DB 库存不足/对账重算次数，>0 必须排查 |
 | `fl_reconcile_run_total` | Counter | `result` | 对账成功率 |
 | `fl_timeout_cancel_scan_total` | Counter | `hit` | 超时关单扫描命中数（§7.6 兜底链路）；**连续两轮为 0 且无活动在售 → 扫描任务挂了**，P1 |
-| `fl_refund_pending` | Gauge | — | 积压退款数 |
-| `fl_ratelimit_rejected_total` | Counter | `dim` | 限流生效证据 |
+| `fl_refund_pending` | Gauge | — | 积压退款数（退款单 status=0 条数） |
+| `fl_ratelimit_rejected_total` | Counter | `dimension` | 限流生效证据（user/ip） |
+| `fl_ratelimit_requests_total` | Counter | `result` | 限流请求结果（allowed/rejected），用于算拒绝率 |
+| `fl_metrics_sample_total` | Counter | `job(app/mq), result(success/failed)` | 采样 Job 成功率；持续 failed 说明监控静默失效 |
 | JVM / Hikari / Redis | Gauge | — | 资源瓶颈定位 |
 
 > 注意：RocketMQ 的"积压"必须自己算（`maxOffset - consumerOffset`）；这个采样 Job 本身也要暴露成功率，否则监控会静默失效。
 >
-> W2-H 只落地应用内指标：`/actuator/prometheus` 暴露上表的应用埋点，`fl_pend_size` / `fl_stock_diff` 由每 15s 采样 Job 写入；MQ Admin 采样（`fl_mq_consume_lag`、`fl_mq_retry_topic_size`、`fl_dlq_size`）以及退款、限流指标留到后续采集卡。
+> 应用内指标全部由 `/actuator/prometheus` 暴露：`fl_pend_size` / `fl_stock_diff` 由 `MetricsSampler` 每 15s 采样，`fl_refund_pending` 同轮写入；限流指标由 `RateLimitAspect` 记录。MQ Admin 采样（`fl_mq_consume_lag`、`fl_mq_retry_topic_size`、`fl_dlq_size`）由 `MqMetricsSampler` 按 4 个消费组（order/timeout/settle/refund）采样，不存在的 topic/group 按 0 处理；两路采样成功率写入 `fl_metrics_sample_total{job=app|mq}`。其中 `fl_mq_retry_topic_size` 取该消费组在 `%RETRY%` 主题上的位点差（`brokerOffset - consumerOffset`），`fl_dlq_size` 取死信主题的 `maxOffset - minOffset`（死信无消费者）。
 
 ### 8.2 日志
 

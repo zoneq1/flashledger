@@ -2,6 +2,7 @@ package com.flashledger.infra.metrics;
 
 import com.flashledger.reconcile.domain.ReconcileSnapshot;
 import com.flashledger.reconcile.mapper.ReconcileSnapshotMapper;
+import com.flashledger.refund.mapper.RefundOrderMapper;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,33 +27,45 @@ public class MetricsSampler {
     private final ReconcileSnapshotMapper snapshotMapper;
     private final StringRedisTemplate redis;
     private final OrderMetrics metrics;
+    private final RefundOrderMapper refundOrderMapper;
 
     public MetricsSampler(SeckillVoucherMapper seckillVoucherMapper,
                           ReconcileSnapshotMapper snapshotMapper,
                           StringRedisTemplate redis,
-                          OrderMetrics metrics) {
+                          OrderMetrics metrics,
+                          RefundOrderMapper refundOrderMapper) {
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.snapshotMapper = snapshotMapper;
         this.redis = redis;
         this.metrics = metrics;
+        this.refundOrderMapper = refundOrderMapper;
     }
 
     @Scheduled(fixedDelayString = "${flashledger.metrics.sample-interval-ms:15000}",
             initialDelayString = "${flashledger.metrics.sample-initial-delay-ms:15000}")
     public void sample() {
-        List<Long> voucherIds;
+        boolean ok = true;
         try {
-            voucherIds = seckillVoucherMapper.selectActiveVoucherIds(LocalDateTime.now());
+            List<Long> voucherIds = seckillVoucherMapper.selectActiveVoucherIds(LocalDateTime.now());
+            for (Long voucherId : voucherIds) {
+                if (!sampleOne(voucherId)) {
+                    ok = false;
+                }
+            }
         } catch (Exception e) {
+            ok = false;
             log.warn("指标采样查询活动券失败", e);
-            return;
         }
-        for (Long voucherId : voucherIds) {
-            sampleOne(voucherId);
+        try {
+            metrics.refundPending(refundOrderMapper.countPending());
+        } catch (Exception e) {
+            ok = false;
+            log.warn("退款积压采样失败", e);
         }
+        metrics.sampleResult("app", ok ? "success" : "failed");
     }
 
-    private void sampleOne(Long voucherId) {
+    private boolean sampleOne(Long voucherId) {
         try {
             Long pend = redis.opsForZSet().zCard("seckill:pend:" + voucherId);
             metrics.pendSize(voucherId, pend == null ? 0 : pend.intValue());
@@ -60,8 +73,10 @@ public class MetricsSampler {
             ReconcileSnapshot latest = snapshotMapper.selectLatest(voucherId);
             metrics.stockDiff(voucherId, latest == null || latest.getDiff() == null
                     ? 0 : latest.getDiff());
+            return true;
         } catch (Exception e) {
             log.warn("指标采样失败 voucherId={}", voucherId, e);
+            return false;
         }
     }
 }

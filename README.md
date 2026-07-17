@@ -141,7 +141,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 120 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
+当前基线为 126 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
 
 ## 预检、一键验收与 CI
 

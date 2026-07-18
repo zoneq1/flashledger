@@ -197,5 +197,49 @@ export const api = {
 
     verify(payload) {
         return request('/verify', { method: 'POST', body: payload });
+    },
+
+    getMerchantVouchers() {
+        return request('/merchant/voucher/list');
+    },
+
+    createMerchantVoucher(payload) {
+        return request('/merchant/voucher', { method: 'POST', body: payload });
+    },
+
+    publishMerchantVoucher(id, action) {
+        return request(`/merchant/voucher/${encodeURIComponent(id)}/publish`, {
+            method: 'POST',
+            body: { action }
+        });
+    },
+
+    getMerchantReconcileDiff(voucherId) {
+        const query = voucherId === undefined || voucherId === null || voucherId === ''
+            ? ''
+            : `?voucherId=${encodeURIComponent(voucherId)}`;
+        return request(`/merchant/reconcile/diff${query}`);
+    },
+
+    listMerchants() {
+        return request('/admin/merchant/list');
+    },
+
+    createMerchant(payload) {
+        return request('/admin/merchant', { method: 'POST', body: payload });
+    },
+
+    updateMerchantShop(id, shopId) {
+        return request(`/admin/merchant/${encodeURIComponent(id)}/shop`, {
+            method: 'POST',
+            body: { shopId }
+        });
+    },
+
+    updateMerchantStatus(id, status) {
+        return request(`/admin/merchant/${encodeURIComponent(id)}/status`, {
+            method: 'POST',
+            body: { status }
+        });
     }
 };

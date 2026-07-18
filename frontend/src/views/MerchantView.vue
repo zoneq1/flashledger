@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../lib/api';
 import { authState } from '../lib/auth';
 import { amount } from '../lib/format';
-import { notify } from '../lib/ui';
+import { askConfirm, notify } from '../lib/ui';
 
 const STATUS_LABELS = {
     1: '待支付',
@@ -49,6 +49,44 @@ const shopName = computed(() => {
 });
 
 let requestSeq = 0;
+
+const merchantVouchers = ref([]);
+const voucherLoading = ref(false);
+const voucherBusy = ref(false);
+const createBusy = ref(false);
+const voucherError = ref('');
+const voucherForbidden = ref(false);
+const voucherForm = ref(emptyVoucherForm());
+
+const diffVoucherId = ref('');
+const diffData = ref(null);
+const diffLoading = ref(false);
+const diffError = ref('');
+const diffForbidden = ref(false);
+const diffNotFound = ref(false);
+
+function emptyVoucherForm() {
+    return {
+        title: '',
+        subTitle: '',
+        rules: '',
+        payValue: '',
+        actualValue: '',
+        type: '1',
+        stock: '',
+        beginTime: '',
+        endTime: ''
+    };
+}
+
+function voucherStatusLabel(value) {
+    const map = { 0: '冻结', 1: '上架', 2: '下架', 3: '过期' };
+    return map[Number(value)] || `状态 ${value}`;
+}
+
+function toIsoTime(value) {
+    return value && value.length === 16 ? `${value}:00` : value;
+}
 
 function statusLabel(value) {
     return STATUS_LABELS[Number(value)] || `状态 ${value}`;
@@ -144,6 +182,128 @@ watch(status, () => {
     loadFlow();
 });
 
+async function loadVouchers() {
+    voucherError.value = '';
+    voucherForbidden.value = false;
+    if (!shopId.value) {
+        merchantVouchers.value = [];
+        return;
+    }
+    voucherLoading.value = true;
+    try {
+        merchantVouchers.value = (await api.getMerchantVouchers()) || [];
+    } catch (err) {
+        merchantVouchers.value = [];
+        if (err.code === 40300) {
+            voucherForbidden.value = true;
+        } else {
+            voucherError.value = err.message || '券列表加载失败';
+        }
+    } finally {
+        voucherLoading.value = false;
+    }
+}
+
+async function createVoucher() {
+    voucherError.value = '';
+    voucherForbidden.value = false;
+    if (!shopId.value) {
+        voucherError.value = '当前账号未绑定店铺';
+        return;
+    }
+    const form = voucherForm.value;
+    if (!form.title.trim() || !form.beginTime || !form.endTime) {
+        voucherError.value = '请填写标题与活动时间';
+        return;
+    }
+    if (!(Number(form.stock) > 0)) {
+        voucherError.value = '库存必须大于 0';
+        return;
+    }
+    createBusy.value = true;
+    try {
+        await api.createMerchantVoucher({
+            shopId: Number(shopId.value),
+            title: form.title.trim(),
+            subTitle: form.subTitle.trim(),
+            rules: form.rules.trim(),
+            payValue: Number(form.payValue),
+            actualValue: Number(form.actualValue),
+            type: Number(form.type),
+            stock: Number(form.stock),
+            beginTime: toIsoTime(form.beginTime),
+            endTime: toIsoTime(form.endTime)
+        });
+        voucherForm.value = emptyVoucherForm();
+        notify('券已创建（下架状态），发布后上架', 'success');
+        await loadVouchers();
+    } catch (err) {
+        if (err.code === 40300) {
+            voucherForbidden.value = true;
+        } else {
+            voucherError.value = err.message || '创建券失败';
+        }
+    } finally {
+        createBusy.value = false;
+    }
+}
+
+async function togglePublish(voucher) {
+    const action = Number(voucher.status) === 1 ? 'UNPUBLISH' : 'PUBLISH';
+    const ok = await askConfirm({
+        title: action === 'PUBLISH' ? '发布券' : '下架券',
+        message: action === 'PUBLISH'
+            ? `发布后券「${voucher.title}」将对用户可见并开始售卖。`
+            : `下架后券「${voucher.title}」不再出现在用户券列表，已有订单不受影响。`,
+        confirmText: action === 'PUBLISH' ? '发布' : '下架'
+    });
+    if (!ok) {
+        return;
+    }
+    voucherError.value = '';
+    voucherForbidden.value = false;
+    voucherBusy.value = true;
+    try {
+        await api.publishMerchantVoucher(voucher.id, action);
+        notify(action === 'PUBLISH' ? '券已发布' : '券已下架', 'success');
+        await loadVouchers();
+    } catch (err) {
+        if (err.code === 40300) {
+            voucherForbidden.value = true;
+        } else {
+            voucherError.value = err.message || '操作失败';
+        }
+    } finally {
+        voucherBusy.value = false;
+    }
+}
+
+async function fetchDiff() {
+    diffError.value = '';
+    diffForbidden.value = false;
+    diffNotFound.value = false;
+    diffData.value = null;
+    const voucherId = String(diffVoucherId.value).trim();
+    if (!/^\d+$/.test(voucherId)) {
+        diffError.value = '请输入数字券 ID';
+        return;
+    }
+    diffLoading.value = true;
+    try {
+        diffData.value = await api.getMerchantReconcileDiff(voucherId);
+    } catch (err) {
+        if (err.code === 40400) {
+            diffNotFound.value = true;
+        } else if (err.code === 40300) {
+            diffForbidden.value = true;
+        } else {
+            diffError.value = err.message || '查询差异失败';
+        }
+    } finally {
+        diffLoading.value = false;
+    }
+}
+
 onMounted(async () => {
     try {
         shops.value = (await api.listShops()) || [];
@@ -151,6 +311,7 @@ onMounted(async () => {
         shops.value = [];
     }
     query();
+    loadVouchers();
 });
 </script>
 
@@ -162,7 +323,8 @@ onMounted(async () => {
                 <h1>本店日结单，<br><em>和每一笔流水。</em></h1>
                 <p class="lede">
                     当前绑定店铺：<strong>{{ shopName }}</strong>。
-                    商户只能查看本店铺的日结与流水；日结单确认仍由管理员完成。
+                    商户可查看本店铺的日结、流水、券与对账差异，并可创建、上下架本店券；
+                    日结单确认与手动触发对账仍由管理员完成。
                 </p>
             </div>
             <div class="merchant-badge">
@@ -274,6 +436,155 @@ onMounted(async () => {
                     <button class="btn btn-quiet btn-small" type="button" :disabled="page <= 1 || flowLoading" @click="goPage(page - 1)">上一页</button>
                     <button class="btn btn-quiet btn-small" type="button" :disabled="page >= totalPages || flowLoading" @click="goPage(page + 1)">下一页</button>
                 </div>
+            </div>
+        </section>
+
+        <section class="merchant-panel">
+            <header class="panel-head">
+                <div>
+                    <h2>券管理</h2>
+                    <span class="kicker">VOUCHER MANAGEMENT</span>
+                </div>
+                <code>POST /api/v1/merchant/voucher</code>
+            </header>
+
+            <p class="merchant-hint">
+                为本店创建券并控制上架与下架；新券默认为下架状态，库存一次性写入。
+            </p>
+
+            <form class="merchant-filter" @submit.prevent="createVoucher">
+                <label>
+                    <span>标题</span>
+                    <input v-model="voucherForm.title" type="text" placeholder="例如 本店秒杀券">
+                </label>
+                <label>
+                    <span>类型</span>
+                    <select v-model="voucherForm.type">
+                        <option value="1">秒杀券</option>
+                        <option value="0">普通券</option>
+                    </select>
+                </label>
+                <label>
+                    <span>库存</span>
+                    <input v-model="voucherForm.stock" type="number" min="1" placeholder="100">
+                </label>
+                <label>
+                    <span>支付金额</span>
+                    <input v-model="voucherForm.payValue" type="number" step="0.01" min="0.01" placeholder="9.90">
+                </label>
+                <label>
+                    <span>抵扣金额</span>
+                    <input v-model="voucherForm.actualValue" type="number" step="0.01" min="0.01" placeholder="20.00">
+                </label>
+                <label>
+                    <span>开始时间</span>
+                    <input v-model="voucherForm.beginTime" type="datetime-local">
+                </label>
+                <label>
+                    <span>结束时间</span>
+                    <input v-model="voucherForm.endTime" type="datetime-local">
+                </label>
+                <label>
+                    <span>副标题</span>
+                    <input v-model="voucherForm.subTitle" type="text" placeholder="选填">
+                </label>
+                <label>
+                    <span>使用规则</span>
+                    <input v-model="voucherForm.rules" type="text" placeholder="选填">
+                </label>
+                <button class="btn btn-primary btn-small" type="submit" :disabled="createBusy">
+                    {{ createBusy ? '创建中…' : '创建券' }}
+                </button>
+            </form>
+
+            <p v-if="voucherError" class="merchant-error" role="alert">{{ voucherError }}</p>
+            <p v-else-if="voucherForbidden" class="merchant-hint">当前账号无权管理本店券，或商户账号已停用。</p>
+
+            <div class="voucher-table">
+                <div class="voucher-row voucher-head-row">
+                    <span>券 / 状态</span>
+                    <span>库存 / 已售</span>
+                    <span>时间窗</span>
+                    <span>操作</span>
+                </div>
+                <div v-if="voucherLoading" class="voucher-row voucher-empty">加载中…</div>
+                <div v-else-if="!merchantVouchers.length" class="voucher-row voucher-empty">本店暂无券</div>
+                <template v-else>
+                    <div v-for="voucher in merchantVouchers" :key="voucher.id" class="voucher-row">
+                        <span class="voucher-name">
+                            <strong>{{ voucher.title }}</strong>
+                            <small>
+                                #{{ voucher.id }} · {{ Number(voucher.type) === 1 ? '秒杀券' : '普通券' }}
+                                · {{ voucherStatusLabel(voucher.status) }}
+                            </small>
+                        </span>
+                        <span class="num">{{ voucher.stock }} / {{ voucher.sold }}（共 {{ voucher.total }}）</span>
+                        <span class="num voucher-time">{{ voucher.beginTime }}<br>{{ voucher.endTime }}</span>
+                        <button
+                            class="btn btn-quiet btn-small"
+                            type="button"
+                            :disabled="voucherBusy"
+                            @click="togglePublish(voucher)"
+                        >
+                            {{ Number(voucher.status) === 1 ? '下架' : '上架' }}
+                        </button>
+                    </div>
+                </template>
+            </div>
+
+            <div class="flow-foot">
+                <code>GET /api/v1/merchant/voucher/list</code>
+                <button class="btn btn-quiet btn-small" type="button" :disabled="voucherLoading" @click="loadVouchers">
+                    {{ voucherLoading ? '刷新中…' : '刷新列表' }}
+                </button>
+            </div>
+        </section>
+
+        <section class="merchant-panel">
+            <header class="panel-head">
+                <div>
+                    <h2>对账差异</h2>
+                    <span class="kicker">RECONCILE DIFF</span>
+                </div>
+                <code>GET /api/v1/merchant/reconcile/diff</code>
+            </header>
+
+            <p class="merchant-hint">
+                仅查看本店券最近一次对账快照；触发对账仍由管理员操作。
+            </p>
+
+            <form class="merchant-filter" @submit.prevent="fetchDiff">
+                <label>
+                    <span>券 ID</span>
+                    <input v-model="diffVoucherId" type="text" inputmode="numeric" placeholder="例如 1">
+                </label>
+                <button class="btn btn-primary btn-small" type="submit" :disabled="diffLoading">
+                    {{ diffLoading ? '查询中…' : '查询差异' }}
+                </button>
+            </form>
+
+            <p v-if="diffError" class="merchant-error" role="alert">{{ diffError }}</p>
+            <p v-else-if="diffForbidden" class="merchant-hint">只能查询本店铺券的对账差异。</p>
+            <p v-else-if="diffNotFound" class="merchant-hint">该券暂无对账快照，或券不存在。</p>
+
+            <div v-if="diffData" class="daily-card">
+                <div class="daily-meta">
+                    <span class="num">{{ diffData.statTime }}</span>
+                    <span v-if="diffData.diffType" class="stamp stamp-pending">{{ diffData.diffType }}</span>
+                </div>
+                <div class="daily-grid">
+                    <span>初始库存<strong class="num">{{ diffData.initStock }}</strong></span>
+                    <span>DB 已售<strong class="num">{{ diffData.dbSold }}</strong></span>
+                    <span>Redis 库存<strong class="num">{{ diffData.redisStock }}</strong></span>
+                    <span>在途 / 差异<strong class="num">{{ diffData.inFlight }} / {{ diffData.diff }}</strong></span>
+                </div>
+                <ul v-if="diffData.details && diffData.details.length" class="diff-list">
+                    <li v-for="(item, index) in diffData.details" :key="index">
+                        <span>{{ item.reason }}</span>
+                        <span class="num">order {{ item.orderId ?? '—' }} / user {{ item.userId ?? '—' }}</span>
+                    </li>
+                </ul>
+                <p v-else class="merchant-hint">无差异明细</p>
             </div>
         </section>
     </div>
@@ -486,6 +797,83 @@ onMounted(async () => {
     gap: 8px;
 }
 
+.voucher-table {
+    margin-top: 14px;
+    border-top: 1px solid var(--line-strong);
+    font-size: 12px;
+}
+
+.voucher-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1.7fr) minmax(130px, 1fr) minmax(170px, 1.4fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+}
+
+.voucher-head-row {
+    color: var(--ink-3);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+.voucher-empty {
+    display: block;
+    padding: 18px 0;
+    color: var(--ink-3);
+    text-align: center;
+}
+
+.voucher-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.voucher-name strong {
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.voucher-name small {
+    color: var(--ink-3);
+    font-size: 10px;
+}
+
+.voucher-time {
+    line-height: 1.5;
+}
+
+.diff-list {
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+}
+
+.diff-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 11px;
+}
+
+.diff-list .num {
+    overflow: hidden;
+    color: var(--ink-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 @media (max-width: 900px) {
     .merchant-head {
         flex-direction: column;
@@ -506,6 +894,14 @@ onMounted(async () => {
 
     .flow-row {
         min-width: 820px;
+    }
+
+    .voucher-table {
+        overflow-x: auto;
+    }
+
+    .voucher-row {
+        min-width: 760px;
     }
 }
 </style>

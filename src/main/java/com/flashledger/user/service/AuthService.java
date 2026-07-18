@@ -48,6 +48,9 @@ public class AuthService {
         if (user == null) {
             user = createUser(request.phone());
         }
+        if (Integer.valueOf(0).equals(user.getStatus())) {
+            throw new BizException(ResultCode.FORBIDDEN, "账号已停用");
+        }
 
         String token = UUID.randomUUID().toString().replace("-", "");
         redis.opsForValue().set(

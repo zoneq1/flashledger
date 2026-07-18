@@ -38,6 +38,14 @@ const voucherError = ref('');
 const voucherForbidden = ref(false);
 const voucherForm = ref(emptyVoucherForm());
 
+const merchants = ref([]);
+const merchantLoading = ref(false);
+const merchantBusy = ref(false);
+const merchantCreateBusy = ref(false);
+const merchantError = ref('');
+const merchantForbidden = ref(false);
+const merchantForm = ref({ phone: '', shopId: '' });
+
 function emptyVoucherForm() {
     return {
         title: '',
@@ -165,6 +173,115 @@ async function togglePublish(voucher) {
     }
 }
 
+function merchantStatusLabel(status) {
+    return Number(status) === 1 ? '启用' : '停用';
+}
+
+async function loadMerchants() {
+    merchantError.value = '';
+    merchantForbidden.value = false;
+    merchantLoading.value = true;
+    try {
+        const list = (await api.listMerchants()) || [];
+        merchants.value = list.map((item) => ({
+            ...item,
+            shopDraft: item.shopId ? String(item.shopId) : ''
+        }));
+    } catch (err) {
+        merchants.value = [];
+        if (err.code === 40300) {
+            merchantForbidden.value = true;
+        } else {
+            merchantError.value = err.message || '商户列表加载失败';
+        }
+    } finally {
+        merchantLoading.value = false;
+    }
+}
+
+async function createMerchant() {
+    merchantError.value = '';
+    merchantForbidden.value = false;
+    const phone = String(merchantForm.value.phone || '').trim();
+    if (!/^1\d{10}$/.test(phone)) {
+        merchantError.value = '请输入 11 位手机号';
+        return;
+    }
+    if (!merchantForm.value.shopId) {
+        merchantError.value = '请选择绑定店铺';
+        return;
+    }
+    merchantCreateBusy.value = true;
+    try {
+        await api.createMerchant({ phone, shopId: Number(merchantForm.value.shopId) });
+        merchantForm.value = { phone: '', shopId: '' };
+        notify('商户已创建，使用该手机号与固定验证码登录', 'success');
+        await loadMerchants();
+    } catch (err) {
+        if (err.code === 40300) {
+            merchantForbidden.value = true;
+        } else {
+            merchantError.value = err.message || '创建商户失败';
+        }
+    } finally {
+        merchantCreateBusy.value = false;
+    }
+}
+
+async function saveMerchantShop(merchant) {
+    merchantError.value = '';
+    merchantForbidden.value = false;
+    const shopIdValue = Number(merchant.shopDraft);
+    if (!shopIdValue) {
+        merchantError.value = '请选择绑定店铺';
+        return;
+    }
+    merchantBusy.value = true;
+    try {
+        await api.updateMerchantShop(merchant.id, shopIdValue);
+        notify('商户绑定店铺已更新', 'success');
+        await loadMerchants();
+    } catch (err) {
+        if (err.code === 40300) {
+            merchantForbidden.value = true;
+        } else {
+            merchantError.value = err.message || '修改绑定店铺失败';
+        }
+    } finally {
+        merchantBusy.value = false;
+    }
+}
+
+async function toggleMerchantStatus(merchant) {
+    const nextStatus = Number(merchant.status) === 1 ? 0 : 1;
+    const ok = await askConfirm({
+        title: nextStatus === 1 ? '启用商户' : '停用商户',
+        message: nextStatus === 1
+            ? `启用后商户「${merchant.phone}」可重新登录并管理店铺 ${merchant.shopName || merchant.shopId}。`
+            : `停用后商户「${merchant.phone}」将无法登录，已有 token 的商户接口也会返回 403。`,
+        confirmText: nextStatus === 1 ? '启用' : '停用'
+    });
+    if (!ok) {
+        return;
+    }
+    merchantError.value = '';
+    merchantForbidden.value = false;
+    merchantBusy.value = true;
+    try {
+        await api.updateMerchantStatus(merchant.id, nextStatus);
+        notify(nextStatus === 1 ? '商户已启用' : '商户已停用', 'success');
+        await loadMerchants();
+    } catch (err) {
+        if (err.code === 40300) {
+            merchantForbidden.value = true;
+        } else {
+            merchantError.value = err.message || '操作失败';
+        }
+    } finally {
+        merchantBusy.value = false;
+    }
+}
+
 onMounted(async () => {
     try {
         const list = await api.listShops();
@@ -175,6 +292,7 @@ onMounted(async () => {
     } catch (err) {
         error.value = err.message || '店铺加载失败';
     }
+    loadMerchants();
 });
 
 watch(shopId, () => {
@@ -301,9 +419,9 @@ async function confirmDaily() {
                 <p class="kicker">CONTROL ROOM / 04</p>
                 <h1>后台的账，<br><em>开始对上了。</em></h1>
                 <p class="lede">
-                    日结单、对账差异与券发布均已接入真实接口：日结按商户、按日汇总核销与当日退款，
+                    日结单、对账差异、券发布与商户管理均已接入真实接口：日结按商户、按日汇总核销与当日退款，
                     SETTLE 消费后自动重算草稿，确认后锁定金额；对账页可手动触发并查看最近一次快照；
-                    券发布支持创建券、上架与下架。
+                    券发布支持创建券、上架与下架；商户管理支持创建商户、绑定店铺与启停账号。
                 </p>
             </div>
             <div class="admin-badge">
@@ -541,12 +659,91 @@ async function confirmDaily() {
                     </button>
                 </div>
             </section>
+
+            <section class="ledger-module ledger-module-live">
+                <header class="module-head">
+                    <span class="module-no num">D</span>
+                    <div class="module-title">
+                        <h2>商户管理</h2>
+                        <span class="kicker">MERCHANT MANAGEMENT</span>
+                    </div>
+                    <span class="module-status module-status-live">已接入</span>
+                </header>
+
+                <p class="module-desc">
+                    创建商户账号并绑定唯一店铺；可修改绑定店铺、启用或停用。
+                    停用保留店铺绑定，已有 token 的商户接口也会返回 403。
+                </p>
+
+                <form class="settle-form" @submit.prevent="createMerchant">
+                    <label>
+                        <span>商户手机号</span>
+                        <input v-model="merchantForm.phone" type="text" inputmode="numeric" placeholder="11 位手机号">
+                    </label>
+                    <label>
+                        <span>绑定店铺</span>
+                        <select v-model="merchantForm.shopId" :disabled="shops.length === 0">
+                            <option value="">请选择店铺</option>
+                            <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
+                        </select>
+                    </label>
+                    <button class="btn btn-primary" type="submit" :disabled="merchantCreateBusy">
+                        {{ merchantCreateBusy ? '创建中…' : '创建商户' }}
+                    </button>
+                </form>
+
+                <p v-if="merchantError" class="settle-error" role="alert">{{ merchantError }}</p>
+                <p v-else-if="merchantForbidden" class="settle-hint">当前账号无管理员权限，请使用管理员账号登录。</p>
+
+                <div class="merchant-list">
+                    <div class="merchant-row merchant-head">
+                        <span>商户 / 手机号</span>
+                        <span>绑定店铺</span>
+                        <span>状态</span>
+                        <span>操作</span>
+                    </div>
+                    <div v-if="merchantLoading" class="merchant-row merchant-empty">加载中…</div>
+                    <div v-else-if="!merchants.length" class="merchant-row merchant-empty">暂无商户</div>
+                    <template v-else>
+                        <div v-for="merchant in merchants" :key="merchant.id" class="merchant-row">
+                            <span class="voucher-name">
+                                <strong>{{ merchant.nickName || merchant.phone }}</strong>
+                                <small class="num">{{ merchant.phone }} · #{{ merchant.id }}</small>
+                            </span>
+                            <span>
+                                <select v-model="merchant.shopDraft" :disabled="merchantBusy">
+                                    <option value="">未绑定</option>
+                                    <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
+                                </select>
+                            </span>
+                            <span>
+                                <span class="stamp" :class="Number(merchant.status) === 1 ? 'stamp-used' : 'stamp-pending'">
+                                    {{ merchantStatusLabel(merchant.status) }}
+                                </span>
+                            </span>
+                            <span class="merchant-actions">
+                                <button class="btn btn-quiet btn-small" type="button" :disabled="merchantBusy" @click="saveMerchantShop(merchant)">保存绑定</button>
+                                <button class="btn btn-quiet btn-small" type="button" :disabled="merchantBusy" @click="toggleMerchantStatus(merchant)">
+                                    {{ Number(merchant.status) === 1 ? '停用' : '启用' }}
+                                </button>
+                            </span>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="module-foot">
+                    <code>POST /api/v1/admin/merchant · /{id}/shop · /{id}/status</code>
+                    <button class="text-link" type="button" :disabled="merchantLoading" @click="loadMerchants">
+                        {{ merchantLoading ? '刷新中…' : '刷新列表' }}
+                    </button>
+                </div>
+            </section>
         </div>
 
         <footer class="admin-foot">
             <p>
-                权限口径：日结、对账与券创建/发布只对管理员（role=1）开放；
-                前端不在本地判断角色，统一展示后端返回的 403 提示。
+                权限口径：后台管理（日结确认、对账、券管理与商户管理）只对管理员（role=1）开放；
+                商户端券与对账接口由服务端按绑定店铺限制，前端统一展示后端返回的 403 提示。
             </p>
             <span class="num">FL / CONTROL / 2026</span>
         </footer>
@@ -780,6 +977,52 @@ async function confirmDaily() {
 
 .voucher-time {
     line-height: 1.5;
+}
+
+.merchant-list {
+    margin-top: 12px;
+    border-top: 1px solid var(--line-strong);
+}
+
+.merchant-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) 56px auto;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 10px;
+}
+
+.merchant-head {
+    color: var(--ink-3);
+    letter-spacing: 0.04em;
+}
+
+.merchant-empty {
+    display: block;
+    min-height: 48px;
+    color: var(--ink-3);
+    line-height: 48px;
+}
+
+.merchant-row select {
+    width: 100%;
+    height: 30px;
+    padding: 0 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11px;
+}
+
+.merchant-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 
 .reconcile-form {

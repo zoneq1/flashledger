@@ -214,6 +214,7 @@ public class SettlementService {
             return;
         }
         if (Integer.valueOf(MERCHANT_ROLE).equals(user.getRole())
+                && Integer.valueOf(1).equals(user.getStatus())
                 && user.getShopId() != null
                 && user.getShopId().equals(shopId)) {
             return;

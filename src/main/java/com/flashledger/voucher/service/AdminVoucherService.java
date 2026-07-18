@@ -121,6 +121,30 @@ public class AdminVoucherService {
     }
 
     /**
+     * 商户创建券：请求中的 shopId 必须等于当前商户绑定店铺，防止跨店创建。
+     */
+    public AdminVoucherVO createForShop(CreateVoucherRequest request, Long shopId) {
+        if (!shopId.equals(request.shopId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能为本店铺创建券");
+        }
+        return create(request);
+    }
+
+    /**
+     * 商户发布/下架券：仅能操作绑定店铺名下的券。
+     */
+    public AdminVoucherVO publishForShop(Long id, PublishVoucherRequest request, Long shopId) {
+        Voucher voucher = voucherMapper.selectById(id);
+        if (voucher == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "券不存在");
+        }
+        if (!shopId.equals(voucher.getShopId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能操作本店铺的券");
+        }
+        return publish(id, request);
+    }
+
+    /**
      * 管理端券列表，可按商户过滤，包含上架与下架状态。
      */
     public List<AdminVoucherVO> list(Long shopId) {

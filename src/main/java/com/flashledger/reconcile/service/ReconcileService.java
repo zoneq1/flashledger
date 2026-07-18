@@ -128,6 +128,23 @@ public class ReconcileService {
     }
 
     /**
+     * 商户查询对账差异：校验券存在且属于当前商户绑定店铺，再返回最新快照。
+     */
+    public ReconcileDiffVO diffForShop(Long voucherId, Long shopId) {
+        if (voucherId == null) {
+            throw new BizException(ResultCode.PARAM_INVALID, "缺少 voucherId");
+        }
+        Voucher voucher = voucherMapper.selectById(voucherId);
+        if (voucher == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "券不存在");
+        }
+        if (!shopId.equals(voucher.getShopId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能查看本店铺券的对账差异");
+        }
+        return diff(voucherId);
+    }
+
+    /**
      * @param voucherId 指定券时只对一张券执行，供管理端手动触发/测试
      */
     public ReconcileSummary reconcile(Long voucherId) {

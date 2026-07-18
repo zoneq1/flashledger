@@ -67,8 +67,8 @@ class FlywayMigrationTest {
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        // V1..V9 商户日结单 + V10 商户角色与店铺绑定
-        assertThat(migrations).isEqualTo(10);
+        // V1..V9 商户日结单 + V10 商户角色与店铺绑定 + V11 商户启停与一店一商户
+        assertThat(migrations).isEqualTo(11);
     }
 
     @Test
@@ -83,9 +83,10 @@ class FlywayMigrationTest {
         assertThat(columns("tb_settlement_daily")).contains(
                 "id", "shop_id", "stat_date", "order_count", "used_amount",
                 "refund_amount", "net_amount", "status", "create_time");
-        assertThat(columns("tb_user")).contains("role", "shop_id");
+        assertThat(columns("tb_user")).contains("role", "shop_id", "status");
         Integer merchant = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM tb_user WHERE phone = '13700000000' AND role = 2 AND shop_id = 1",
+                "SELECT COUNT(*) FROM tb_user WHERE phone = '13700000000' AND role = 2 AND shop_id = 1 "
+                        + "AND status = 1",
                 Integer.class);
         assertThat(merchant).isEqualTo(1);
         Integer ordinary = jdbc.queryForObject(
@@ -101,7 +102,7 @@ class FlywayMigrationTest {
 
     @Test
     void hasRequiredIndexes() {
-        assertThat(indexes("tb_user")).contains("uk_phone");
+        assertThat(indexes("tb_user")).contains("uk_phone", "uk_shop_id");
         assertThat(indexes("tb_shop")).contains("idx_type_id");
         assertThat(indexes("tb_voucher")).contains("idx_shop_status", "idx_end_time");
         assertThat(indexes("tb_seckill_voucher")).contains("idx_end_time");

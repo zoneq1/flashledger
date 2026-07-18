@@ -57,8 +57,8 @@
 | 角色 | 能力 |
 |---|---|
 | 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码 |
-| 商户 B 端 | 账号 `role=2` 并绑定店铺（`shop_id`，演示账号 `13700000000`）；仅核销本店券码、查看本店日结单与流水 |
-| 运营 Admin | 发布/下架券、配置库存与限流、触发对账、查看差异 |
+| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、查看本店券对账差异 |
+| 运营 Admin | 管理全部商户与店铺；创建并上下架券、配置库存与限流、触发对账、查看差异 |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
 
 ### 2.2 用例清单
@@ -202,7 +202,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 
 | 表 | 交付 | 关键约束 / 变更点 |
 |---|---|---|
-| `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1） |
+| `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1）；V11 增 `status`（1 启用 / 0 停用，仅商户使用）与 `uk_shop_id`（一店仅绑定一个商户） |
 | `tb_voucher` | V1 | 加 `begin_time`、`end_time`（活动窗口，`DATETIME(3) NOT NULL`）与 `idx_shop_status(shop_id, status)`、`idx_end_time(end_time)`；V8 加 `stock`、`sold`（普通券 DB 库存） |
 | `tb_seckill_voucher` | V1 | 加 `init_stock`、`sold`（DB 侧已售计数） |
 | `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`active_key` + `uk_active_user_voucher`（仅活跃订单唯一）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
@@ -224,7 +224,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）。迁移测试断言 `flyway_schema_history` 为 10 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）。迁移测试断言 `flyway_schema_history` 为 11 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -435,10 +435,18 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 19 | GET | `/api/v1/admin/voucher/list?shopId=` | 管理端券列表（全状态，仅管理员） | 是 |
 | 20 | POST | `/api/v1/admin/voucher` | 创建券（仅管理员；默认下架，库存一次写入） | 否 |
 | 21 | GET | `/api/v1/settlement/orders?shopId=&date=&status=&page=&size=` | 商户流水（仅管理员或绑定该店的商户；按 `create_time` 自然日过滤、可选状态、分页 ≤100） | 是 |
+| 22 | GET | `/api/v1/admin/merchant/list` | 商户列表（仅管理员） | 是 |
+| 23 | POST | `/api/v1/admin/merchant` | 创建商户并绑定店铺（仅管理员；body `{phone, shopId}`，一店一商户） | 否（`uk_shop_id`） |
+| 24 | POST | `/api/v1/admin/merchant/{id}/shop` | 修改商户绑定店铺（仅管理员；body `{shopId}`） | 是 |
+| 25 | POST | `/api/v1/admin/merchant/{id}/status` | 启用/停用商户（仅管理员；body `{status}`，0 停用 / 1 启用） | 是 |
+| 26 | GET | `/api/v1/merchant/voucher/list` | 商户本店券列表（仅商户，按绑定店铺过滤） | 是 |
+| 27 | POST | `/api/v1/merchant/voucher` | 商户创建本店券（仅商户；请求 `shopId` 必须等于绑定店铺，否则 40300） | 否 |
+| 28 | POST | `/api/v1/merchant/voucher/{id}/publish` | 商户上架/下架本店券（仅商户；body `{"action":"PUBLISH"\|"UNPUBLISH"}`） | 是 |
+| 29 | GET | `/api/v1/merchant/reconcile/diff?voucherId=` | 商户查看本店券最近一次对账快照差异（仅商户；只读，不能触发对账） | 是 |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
-登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单；管理员可访问全部店铺；确认日结单仍仅管理员可操作。
+登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
 
 ### 5.3 关键接口详设
 
@@ -507,7 +515,8 @@ CREATE TABLE `tb_reconcile_snapshot` (
 **差异明细** `GET /api/v1/admin/reconcile/diff?voucherId=`
 
 ```json
-// 仅管理员；返回该券最近一次对账快照，无快照返回 40400
+// 管理员接口；商户可通过 GET /api/v1/merchant/reconcile/diff?voucherId= 查看本店券快照，跨店返回 40300
+// 返回该券最近一次对账快照，无快照返回 40400
 { "code": 0, "data": {
   "voucherId": 1, "statTime": "2026-12-17T11:00:00",
   "initStock": 100, "dbSold": 30, "redisStock": 68, "inFlight": 2,
@@ -564,10 +573,11 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 ### 6.0.1 券创建与发布/下架
 
-- **创建**（仅管理员）：`POST /api/v1/admin/voucher`，要求 `beginTime < endTime`；写入 `tb_voucher` 且 `status=2`（下架）。`type=1` 同时写 `tb_seckill_voucher`（`init_stock = stock = 请求库存`，`sold=0`），`type=0` 写 `tb_voucher.stock/sold`。库存创建时一次性写入，作为对账基准，不提供修改库存接口。
-- **发布**（仅管理员）：`POST /api/v1/admin/voucher/{id}/publish`，body `{"action":"PUBLISH"}`；只允许 `status=2 → 1`，已为 `status=1` 幂等返回；要求 `endTime > now`（过期券不可发布）。秒杀券发布时用 `SETNX seckill:stock:{id}` 按 DB stock 初始化 Redis 库存（TTL 至结束时间 +1 天），券加入布隆过滤器并清理详情缓存。
-- **下架**（仅管理员）：同一接口 body `{"action":"UNPUBLISH"}`；只允许 `status=1 → 2`，已为 `status=2` 幂等返回；不删除 Redis 库存 key（保留在途预留），仅清理详情缓存，用户列表不再可见。
-- **管理端列表**：`GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券。
+- **创建**（管理员 `POST /api/v1/admin/voucher`；商户 `POST /api/v1/merchant/voucher`）：要求 `beginTime < endTime`；写入 `tb_voucher` 且 `status=2`（下架）。商户请求的 `shopId` 必须等于绑定店铺，否则 40300。`type=1` 同时写 `tb_seckill_voucher`（`init_stock = stock = 请求库存`，`sold=0`），`type=0` 写 `tb_voucher.stock/sold`。库存创建时一次性写入，作为对账基准，不提供修改库存接口。
+- **发布**（管理员 `POST /api/v1/admin/voucher/{id}/publish`；商户 `POST /api/v1/merchant/voucher/{id}/publish`，仅本店券），body `{"action":"PUBLISH"}`；只允许 `status=2 → 1`，已为 `status=1` 幂等返回；要求 `endTime > now`（过期券不可发布）。秒杀券发布时用 `SETNX seckill:stock:{id}` 按 DB stock 初始化 Redis 库存（TTL 至结束时间 +1 天），券加入布隆过滤器并清理详情缓存。
+- **下架**（同一发布接口）：body `{"action":"UNPUBLISH"}`；只允许 `status=1 → 2`，已为 `status=2` 幂等返回；不删除 Redis 库存 key（保留在途预留），仅清理详情缓存，用户列表不再可见。
+- **列表**：管理端 `GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券；商户端 `GET /api/v1/merchant/voucher/list` 仅返回绑定店铺的券。
+- **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录，已有 token 访问商户接口返回 40300。
 
 > 边界要说清：**没有任何 MQ 能给你 exactly-once**（Kafka 的事务消息也只是"消费—生产"闭环）。幂等、唯一索引、对账一样都不能少。换 MQ 换的是投递与重试的"基础设施负担"，不换正确性模型。
 

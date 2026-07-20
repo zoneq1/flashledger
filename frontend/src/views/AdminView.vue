@@ -37,6 +37,9 @@ const createBusy = ref(false);
 const voucherError = ref('');
 const voucherForbidden = ref(false);
 const voucherForm = ref(emptyVoucherForm());
+const editingVoucherId = ref(null);
+const editBusy = ref(false);
+const editForm = ref(emptyEditForm());
 
 const merchants = ref([]);
 const merchantLoading = ref(false);
@@ -71,6 +74,23 @@ function statusLabel(status) {
 function voucherStatusLabel(status) {
     const map = { 0: '冻结', 1: '上架', 2: '下架', 3: '过期' };
     return map[Number(status)] || `状态 ${status}`;
+}
+
+function emptyEditForm() {
+    return {
+        id: null,
+        title: '',
+        subTitle: '',
+        rules: '',
+        payValue: '',
+        actualValue: '',
+        beginTime: '',
+        endTime: ''
+    };
+}
+
+function toInputTime(value) {
+    return value ? String(value).slice(0, 16).replace(' ', 'T') : '';
 }
 
 function toIsoTime(value) {
@@ -170,6 +190,62 @@ async function togglePublish(voucher) {
         }
     } finally {
         voucherBusy.value = false;
+    }
+}
+
+function startEditVoucher(voucher) {
+    if (Number(voucher.status) !== 2) {
+        voucherError.value = '仅下架状态的券可编辑';
+        return;
+    }
+    voucherError.value = '';
+    editingVoucherId.value = voucher.id;
+    editForm.value = {
+        id: voucher.id,
+        title: voucher.title || '',
+        subTitle: voucher.subTitle || '',
+        rules: voucher.rules || '',
+        payValue: voucher.payValue ?? '',
+        actualValue: voucher.actualValue ?? '',
+        beginTime: toInputTime(voucher.beginTime),
+        endTime: toInputTime(voucher.endTime)
+    };
+}
+
+function cancelEditVoucher() {
+    editingVoucherId.value = null;
+}
+
+async function saveEditVoucher() {
+    const form = editForm.value;
+    voucherError.value = '';
+    voucherForbidden.value = false;
+    if (!form.title || !form.title.trim() || !form.beginTime || !form.endTime) {
+        voucherError.value = '请填写标题与活动时间';
+        return;
+    }
+    editBusy.value = true;
+    try {
+        await api.updateVoucher(form.id, {
+            title: form.title.trim(),
+            subTitle: (form.subTitle || '').trim(),
+            rules: (form.rules || '').trim(),
+            payValue: Number(form.payValue),
+            actualValue: Number(form.actualValue),
+            beginTime: toIsoTime(form.beginTime),
+            endTime: toIsoTime(form.endTime)
+        });
+        editingVoucherId.value = null;
+        notify('券信息已更新', 'success');
+        await loadVouchers();
+    } catch (err) {
+        if (err.code === 40300) {
+            voucherForbidden.value = true;
+        } else {
+            voucherError.value = err.message || '修改券信息失败';
+        }
+    } finally {
+        editBusy.value = false;
     }
 }
 
@@ -570,6 +646,7 @@ async function confirmDaily() {
                 <p class="module-desc">
                     新建券默认下架，库存一次性写入（秒杀券写入 init_stock 对账基准）；
                     上架后用户列表可见，下架只改状态、保留 Redis 库存。
+                    仅下架状态的券可编辑标题、副标题、规则、金额与活动时间，库存、类型与店铺不可修改。
                 </p>
 
                 <form class="voucher-form" @submit.prevent="createVoucher">
@@ -617,6 +694,41 @@ async function confirmDaily() {
                     </button>
                 </form>
 
+                <form v-if="editingVoucherId" class="voucher-form" @submit.prevent="saveEditVoucher">
+                    <label class="full">
+                        <span>编辑标题</span>
+                        <input v-model="editForm.title" type="text">
+                    </label>
+                    <label>
+                        <span>副标题</span>
+                        <input v-model="editForm.subTitle" type="text" placeholder="选填">
+                    </label>
+                    <label>
+                        <span>使用规则</span>
+                        <input v-model="editForm.rules" type="text" placeholder="选填">
+                    </label>
+                    <label>
+                        <span>支付金额</span>
+                        <input v-model="editForm.payValue" type="number" step="0.01" min="0.01">
+                    </label>
+                    <label>
+                        <span>抵扣金额</span>
+                        <input v-model="editForm.actualValue" type="number" step="0.01" min="0.01">
+                    </label>
+                    <label>
+                        <span>开始时间</span>
+                        <input v-model="editForm.beginTime" type="datetime-local">
+                    </label>
+                    <label>
+                        <span>结束时间</span>
+                        <input v-model="editForm.endTime" type="datetime-local">
+                    </label>
+                    <button class="btn btn-primary" type="submit" :disabled="editBusy">
+                        {{ editBusy ? '保存中…' : '保存修改' }}
+                    </button>
+                    <button class="btn btn-quiet" type="button" :disabled="editBusy" @click="cancelEditVoucher">取消</button>
+                </form>
+
                 <p v-if="voucherError" class="settle-error" role="alert">{{ voucherError }}</p>
                 <p v-else-if="voucherForbidden" class="settle-hint">当前账号无管理员权限，请使用管理员账号登录。</p>
 
@@ -640,20 +752,30 @@ async function confirmDaily() {
                             </span>
                             <span class="num">{{ voucher.stock }} / {{ voucher.sold }}（共 {{ voucher.total }}）</span>
                             <span class="num voucher-time">{{ voucher.beginTime }}<br>{{ voucher.endTime }}</span>
-                            <button
-                                class="btn btn-quiet btn-small"
-                                type="button"
-                                :disabled="voucherBusy"
-                                @click="togglePublish(voucher)"
-                            >
-                                {{ Number(voucher.status) === 1 ? '下架' : '上架' }}
-                            </button>
+                            <span class="voucher-actions">
+                                <button
+                                    class="btn btn-quiet btn-small"
+                                    type="button"
+                                    :disabled="editBusy || Number(voucher.status) !== 2"
+                                    @click="startEditVoucher(voucher)"
+                                >
+                                    编辑
+                                </button>
+                                <button
+                                    class="btn btn-quiet btn-small"
+                                    type="button"
+                                    :disabled="voucherBusy"
+                                    @click="togglePublish(voucher)"
+                                >
+                                    {{ Number(voucher.status) === 1 ? '下架' : '上架' }}
+                                </button>
+                            </span>
                         </div>
                     </template>
                 </div>
 
                 <div class="module-foot">
-                    <code>POST /api/v1/admin/voucher · /{id}/publish</code>
+                    <code>POST /api/v1/admin/voucher · /{id}/publish · PUT /{id}</code>
                     <button class="text-link" type="button" :disabled="voucherLoading" @click="loadVouchers">
                         {{ voucherLoading ? '刷新中…' : '刷新列表' }}
                     </button>
@@ -977,6 +1099,13 @@ async function confirmDaily() {
 
 .voucher-time {
     line-height: 1.5;
+}
+
+.voucher-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
 }
 
 .merchant-list {

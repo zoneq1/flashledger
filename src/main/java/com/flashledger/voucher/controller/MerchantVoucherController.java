@@ -5,11 +5,13 @@ import com.flashledger.user.service.MerchantGuard;
 import com.flashledger.voucher.dto.AdminVoucherVO;
 import com.flashledger.voucher.dto.CreateVoucherRequest;
 import com.flashledger.voucher.dto.PublishVoucherRequest;
+import com.flashledger.voucher.dto.UpdateVoucherRequest;
 import com.flashledger.voucher.service.AdminVoucherService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -49,5 +51,12 @@ public class MerchantVoucherController {
                                           @Valid @RequestBody PublishVoucherRequest request) {
         Long shopId = merchantGuard.requireShopId();
         return Result.ok(adminVoucherService.publishForShop(id, request, shopId));
+    }
+
+    @PutMapping("/{id}")
+    public Result<AdminVoucherVO> update(@PathVariable Long id,
+                                         @Valid @RequestBody UpdateVoucherRequest request) {
+        Long shopId = merchantGuard.requireShopId();
+        return Result.ok(adminVoucherService.updateForShop(id, request, shopId));
     }
 }

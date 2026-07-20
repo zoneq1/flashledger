@@ -107,7 +107,7 @@ mvn spring-boot:run
 | --- | --- | --- |
 | `13800000000` | 普通用户 | 下单、支付、取消/退款、查看订单 |
 | `13900000000` | 管理员 | 核销台（任意店铺）、日结单查询与确认、券管理与商户管理 |
-| `13700000000` | 商户（绑定店铺 1） | 本店核销、日结单与流水查询、本店券创建与上下架、本店券对账差异查询；不能确认日结 |
+| `13700000000` | 商户（绑定店铺 1） | 本店核销、日结单与流水查询、本店券创建/编辑与上下架、本店券对账差异查询；不能确认日结 |
 
 ## 主要接口
 
@@ -131,11 +131,13 @@ mvn spring-boot:run
 | GET | `/api/v1/merchant/voucher/list` | 商户本店券列表 |
 | POST | `/api/v1/merchant/voucher` | 商户创建本店券（`shopId` 必须等于绑定店铺） |
 | POST | `/api/v1/merchant/voucher/{id}/publish` | 商户本店券上架/下架（`action`） |
+| PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店下架券的展示信息、金额与活动时间 |
 | GET | `/api/v1/merchant/reconcile/diff` | 商户查看本店券对账差异（`voucherId`） |
 | GET | `/api/v1/admin/merchant/list` | 管理员查看商户列表 |
 | POST | `/api/v1/admin/merchant` | 管理员创建商户并绑定店铺（`phone` + `shopId`） |
 | POST | `/api/v1/admin/merchant/{id}/shop` | 管理员修改商户绑定店铺 |
 | POST | `/api/v1/admin/merchant/{id}/status` | 管理员启用/停用商户 |
+| PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑任意下架券的展示信息、金额与活动时间 |
 
 登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异。
 
@@ -149,7 +151,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 133 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
+当前基线为 136 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
 
 ## 预检、一键验收与 CI
 

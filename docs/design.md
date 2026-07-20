@@ -443,10 +443,12 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 27 | POST | `/api/v1/merchant/voucher` | 商户创建本店券（仅商户；请求 `shopId` 必须等于绑定店铺，否则 40300） | 否 |
 | 28 | POST | `/api/v1/merchant/voucher/{id}/publish` | 商户上架/下架本店券（仅商户；body `{"action":"PUBLISH"\|"UNPUBLISH"}`） | 是 |
 | 29 | GET | `/api/v1/merchant/reconcile/diff?voucherId=` | 商户查看本店券最近一次对账快照差异（仅商户；只读，不能触发对账） | 是 |
+| 30 | PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑券展示信息与活动时间（仅 `status=2` 下架券可改） | 是（状态 CAS） |
+| 31 | PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店券展示信息与活动时间（仅本店、仅 `status=2` 下架券可改） | 是（状态 CAS） |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
-登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
+登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
 
 ### 5.3 关键接口详设
 
@@ -576,6 +578,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 - **创建**（管理员 `POST /api/v1/admin/voucher`；商户 `POST /api/v1/merchant/voucher`）：要求 `beginTime < endTime`；写入 `tb_voucher` 且 `status=2`（下架）。商户请求的 `shopId` 必须等于绑定店铺，否则 40300。`type=1` 同时写 `tb_seckill_voucher`（`init_stock = stock = 请求库存`，`sold=0`），`type=0` 写 `tb_voucher.stock/sold`。库存创建时一次性写入，作为对账基准，不提供修改库存接口。
 - **发布**（管理员 `POST /api/v1/admin/voucher/{id}/publish`；商户 `POST /api/v1/merchant/voucher/{id}/publish`，仅本店券），body `{"action":"PUBLISH"}`；只允许 `status=2 → 1`，已为 `status=1` 幂等返回；要求 `endTime > now`（过期券不可发布）。秒杀券发布时用 `SETNX seckill:stock:{id}` 按 DB stock 初始化 Redis 库存（TTL 至结束时间 +1 天），券加入布隆过滤器并清理详情缓存。
 - **下架**（同一发布接口）：body `{"action":"UNPUBLISH"}`；只允许 `status=1 → 2`，已为 `status=2` 幂等返回；不删除 Redis 库存 key（保留在途预留），仅清理详情缓存，用户列表不再可见。
+- **编辑**（管理员 `PUT /api/v1/admin/voucher/{id}`；商户 `PUT /api/v1/merchant/voucher/{id}`，仅本店券）：仅 `status=2`（下架）可编辑；可修改 `title`、`subTitle`、`rules`、`payValue`、`actualValue`、`beginTime`、`endTime`，要求 `beginTime < endTime`；`stock`/`type`/`shopId`/`status` 不在编辑范围，请求中携带也会被忽略。秒杀券在同一事务内同步更新 `tb_seckill_voucher.begin_time/end_time`，成功后清理详情缓存；上架（`status=1`）或冻结（`status=0`）返回 40903，他店券返回 40300。
 - **列表**：管理端 `GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券；商户端 `GET /api/v1/merchant/voucher/list` 仅返回绑定店铺的券。
 - **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录，已有 token 访问商户接口返回 40300。
 

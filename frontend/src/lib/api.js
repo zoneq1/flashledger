@@ -195,6 +195,13 @@ export const api = {
         });
     },
 
+    updateVoucher(id, payload) {
+        return request(`/admin/voucher/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: payload
+        });
+    },
+
     verify(payload) {
         return request('/verify', { method: 'POST', body: payload });
     },
@@ -211,6 +218,13 @@ export const api = {
         return request(`/merchant/voucher/${encodeURIComponent(id)}/publish`, {
             method: 'POST',
             body: { action }
+        });
+    },
+
+    updateMerchantVoucher(id, payload) {
+        return request(`/merchant/voucher/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: payload
         });
     },
 

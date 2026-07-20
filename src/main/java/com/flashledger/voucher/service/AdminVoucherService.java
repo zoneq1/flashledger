@@ -1,6 +1,7 @@
 package com.flashledger.voucher.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
 import com.flashledger.shop.domain.Shop;
@@ -10,6 +11,7 @@ import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.dto.AdminVoucherVO;
 import com.flashledger.voucher.dto.CreateVoucherRequest;
 import com.flashledger.voucher.dto.PublishVoucherRequest;
+import com.flashledger.voucher.dto.UpdateVoucherRequest;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import org.slf4j.Logger;
@@ -142,6 +144,74 @@ public class AdminVoucherService {
             throw new BizException(ResultCode.FORBIDDEN, "只能操作本店铺的券");
         }
         return publish(id, request);
+    }
+
+    /**
+     * 商户编辑券：仅能修改绑定店铺名下的券，其他校验交给 update。
+     */
+    public AdminVoucherVO updateForShop(Long id, UpdateVoucherRequest request, Long shopId) {
+        Voucher voucher = voucherMapper.selectById(id);
+        if (voucher == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "券不存在");
+        }
+        if (!shopId.equals(voucher.getShopId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能操作本店铺的券");
+        }
+        return update(id, request);
+    }
+
+    /**
+     * 编辑券信息：仅下架状态可改，可改标题、副标题、规则、金额与活动时间；
+     * 库存、类型、店铺与状态不在编辑范围内，秒杀券同事务同步活动时间。
+     */
+    public AdminVoucherVO update(Long id, UpdateVoucherRequest request) {
+        if (!request.beginTime().isBefore(request.endTime())) {
+            throw new BizException(ResultCode.PARAM_INVALID, "活动结束时间必须晚于开始时间");
+        }
+        Voucher current = voucherMapper.selectById(id);
+        if (current == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "券不存在");
+        }
+        if (!Integer.valueOf(STATUS_OFF).equals(current.getStatus())) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架状态的券可编辑");
+        }
+        boolean seckill = Integer.valueOf(TYPE_SECKILL).equals(current.getType());
+        Boolean updated = transactionTemplate.execute(status -> {
+            int rows = voucherMapper.update(null, new LambdaUpdateWrapper<Voucher>()
+                    .eq(Voucher::getId, id)
+                    .eq(Voucher::getStatus, STATUS_OFF)
+                    .set(Voucher::getTitle, request.title())
+                    .set(Voucher::getSubTitle, request.subTitle())
+                    .set(Voucher::getRules, request.rules())
+                    .set(Voucher::getPayValue, request.payValue())
+                    .set(Voucher::getActualValue, request.actualValue())
+                    .set(Voucher::getBeginTime, request.beginTime())
+                    .set(Voucher::getEndTime, request.endTime()));
+            if (rows == 0) {
+                return false;
+            }
+            if (seckill) {
+                seckillVoucherMapper.update(null, new LambdaUpdateWrapper<SeckillVoucher>()
+                        .eq(SeckillVoucher::getVoucherId, id)
+                        .set(SeckillVoucher::getBeginTime, request.beginTime())
+                        .set(SeckillVoucher::getEndTime, request.endTime()));
+            }
+            return true;
+        });
+        if (!Boolean.TRUE.equals(updated)) {
+            Voucher latest = voucherMapper.selectById(id);
+            if (latest == null) {
+                throw new BizException(ResultCode.NOT_FOUND, "券不存在");
+            }
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架状态的券可编辑");
+        }
+        try {
+            voucherCache.evict(id);
+        } catch (Exception e) {
+            log.warn("券详情缓存清除失败 voucherId={}", id, e);
+        }
+        Voucher voucher = voucherMapper.selectById(id);
+        return toVO(voucher, shopMapper.selectById(voucher.getShopId()), seckillOf(voucher));
     }
 
     /**

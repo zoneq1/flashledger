@@ -194,8 +194,8 @@ async function togglePublish(voucher) {
 }
 
 function startEditVoucher(voucher) {
-    if (Number(voucher.status) !== 2) {
-        voucherError.value = '仅下架状态的券可编辑';
+    if (Number(voucher.status) !== 2 && Number(voucher.status) !== 3) {
+        voucherError.value = '仅下架或过期状态的券可编辑';
         return;
     }
     voucherError.value = '';
@@ -646,7 +646,7 @@ async function confirmDaily() {
                 <p class="module-desc">
                     新建券默认下架，库存一次性写入（秒杀券写入 init_stock 对账基准）；
                     上架后用户列表可见，下架只改状态、保留 Redis 库存。
-                    仅下架状态的券可编辑标题、副标题、规则、金额与活动时间，库存、类型与店铺不可修改。
+                    仅下架或过期状态的券可编辑标题、副标题、规则、金额与活动时间，库存、类型与店铺不可修改；过期券修改时间后可重新上架。
                 </p>
 
                 <form class="voucher-form" @submit.prevent="createVoucher">
@@ -756,7 +756,7 @@ async function confirmDaily() {
                                 <button
                                     class="btn btn-quiet btn-small"
                                     type="button"
-                                    :disabled="editBusy || Number(voucher.status) !== 2"
+                                    :disabled="editBusy || (Number(voucher.status) !== 2 && Number(voucher.status) !== 3)"
                                     @click="startEditVoucher(voucher)"
                                 >
                                     编辑

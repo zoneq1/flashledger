@@ -29,6 +29,13 @@ public interface VoucherMapper extends BaseMapper<Voucher> {
                        @Param("to") int to);
 
     /**
+     * 过期自动下架：只把已超过结束时间且仍在上架的秒杀券置为过期状态。
+     */
+    @Update("UPDATE tb_voucher SET status = 3 "
+            + "WHERE type = 1 AND status = 1 AND end_time <= #{now}")
+    int expireSeckill(@Param("now") LocalDateTime now);
+
+    /**
      * 普通券扣库存：条件更新保证不超卖，校验类型、状态与活动时间。
      */
     @Update("UPDATE tb_voucher SET stock = stock - 1, sold = sold + 1 "

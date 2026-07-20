@@ -13,6 +13,7 @@ import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -46,10 +47,12 @@ public class VoucherService {
         if (shopId == null) {
             throw new BizException(ResultCode.PARAM_INVALID, "shopId 不能为空");
         }
+        LocalDateTime now = LocalDateTime.now();
         List<Voucher> vouchers = voucherMapper.selectList(
                 new LambdaQueryWrapper<Voucher>()
                         .eq(Voucher::getShopId, shopId)
                         .eq(Voucher::getStatus, 1)
+                        .gt(Voucher::getEndTime, now)
                         .orderByAsc(Voucher::getId));
         if (vouchers.isEmpty()) {
             return List.of();

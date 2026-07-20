@@ -299,8 +299,8 @@ async function togglePublish(voucher) {
 }
 
 function startEdit(voucher) {
-    if (Number(voucher.status) !== 2) {
-        voucherError.value = '仅下架状态的券可编辑';
+    if (Number(voucher.status) !== 2 && Number(voucher.status) !== 3) {
+        voucherError.value = '仅下架或过期状态的券可编辑';
         return;
     }
     voucherError.value = '';
@@ -526,7 +526,7 @@ onMounted(async () => {
 
             <p class="merchant-hint">
                 为本店创建券并控制上架与下架；新券默认为下架状态，库存一次性写入。
-                仅下架状态的券可修改标题、副标题、规则、金额与活动时间，库存、类型与店铺不可修改。
+                仅下架或过期状态的券可修改标题、副标题、规则、金额与活动时间，库存、类型与店铺不可修改；过期券修改时间后可重新上架。
             </p>
 
             <form class="merchant-filter" @submit.prevent="createVoucher">
@@ -636,7 +636,7 @@ onMounted(async () => {
                             <button
                                 class="btn btn-quiet btn-small"
                                 type="button"
-                                :disabled="editBusy || Number(voucher.status) !== 2"
+                                :disabled="editBusy || (Number(voucher.status) !== 2 && Number(voucher.status) !== 3)"
                                 @click="startEdit(voucher)"
                             >
                                 编辑

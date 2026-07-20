@@ -115,7 +115,7 @@ mvn spring-boot:run
 | --- | --- | --- |
 | POST | `/api/v1/auth/login` | 手机号 + 验证码登录 |
 | GET | `/api/v1/shop/list` | 店铺列表 |
-| GET | `/api/v1/voucher/list` | 券列表（可选 `shopId`） |
+| GET | `/api/v1/voucher/list` | 券列表（`shopId`），仅返回上架且未过期的券 |
 | GET | `/api/v1/voucher/{id}` | 券详情 |
 | POST | `/api/v1/seckill/{voucherId}` | 秒杀（Redis 预扣 + MQ 异步落单，幂等） |
 | POST | `/api/v1/order` | 普通券下单 |
@@ -131,15 +131,15 @@ mvn spring-boot:run
 | GET | `/api/v1/merchant/voucher/list` | 商户本店券列表 |
 | POST | `/api/v1/merchant/voucher` | 商户创建本店券（`shopId` 必须等于绑定店铺） |
 | POST | `/api/v1/merchant/voucher/{id}/publish` | 商户本店券上架/下架（`action`） |
-| PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店下架券的展示信息、金额与活动时间 |
+| PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店下架或过期券的展示信息、金额与活动时间 |
 | GET | `/api/v1/merchant/reconcile/diff` | 商户查看本店券对账差异（`voucherId`） |
 | GET | `/api/v1/admin/merchant/list` | 管理员查看商户列表 |
 | POST | `/api/v1/admin/merchant` | 管理员创建商户并绑定店铺（`phone` + `shopId`） |
 | POST | `/api/v1/admin/merchant/{id}/shop` | 管理员修改商户绑定店铺 |
 | POST | `/api/v1/admin/merchant/{id}/status` | 管理员启用/停用商户 |
-| PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑任意下架券的展示信息、金额与活动时间 |
+| PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑任意下架或过期券的展示信息、金额与活动时间 |
 
-登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异。
+登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异。秒杀券到达结束时间后由定时任务置为过期（每 60 秒，可用 `flashledger.voucher.expire.*` 配置）并自动从首页隐藏；商户或管理员可修改过期券的结束时间后重新上架。
 
 ## 测试与验证
 
@@ -151,7 +151,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 136 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限等）。
+当前基线为 139 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限、券过期自动下架等）。
 
 ## 预检、一键验收与 CI
 

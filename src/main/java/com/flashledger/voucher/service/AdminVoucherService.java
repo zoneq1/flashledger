@@ -41,6 +41,7 @@ public class AdminVoucherService {
     private static final int TYPE_SECKILL = 1;
     private static final int STATUS_ON = 1;
     private static final int STATUS_OFF = 2;
+    private static final int STATUS_EXPIRED = 3;
     private static final String ACTION_PUBLISH = "PUBLISH";
     private static final String ACTION_UNPUBLISH = "UNPUBLISH";
 
@@ -172,14 +173,15 @@ public class AdminVoucherService {
         if (current == null) {
             throw new BizException(ResultCode.NOT_FOUND, "券不存在");
         }
-        if (!Integer.valueOf(STATUS_OFF).equals(current.getStatus())) {
-            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架状态的券可编辑");
+        if (!Integer.valueOf(STATUS_OFF).equals(current.getStatus())
+                && !Integer.valueOf(STATUS_EXPIRED).equals(current.getStatus())) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架或过期状态的券可编辑");
         }
         boolean seckill = Integer.valueOf(TYPE_SECKILL).equals(current.getType());
         Boolean updated = transactionTemplate.execute(status -> {
             int rows = voucherMapper.update(null, new LambdaUpdateWrapper<Voucher>()
                     .eq(Voucher::getId, id)
-                    .eq(Voucher::getStatus, STATUS_OFF)
+                    .in(Voucher::getStatus, STATUS_OFF, STATUS_EXPIRED)
                     .set(Voucher::getTitle, request.title())
                     .set(Voucher::getSubTitle, request.subTitle())
                     .set(Voucher::getRules, request.rules())
@@ -203,7 +205,7 @@ public class AdminVoucherService {
             if (latest == null) {
                 throw new BizException(ResultCode.NOT_FOUND, "券不存在");
             }
-            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架状态的券可编辑");
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架或过期状态的券可编辑");
         }
         try {
             voucherCache.evict(id);
@@ -262,8 +264,9 @@ public class AdminVoucherService {
                 return toVO(voucher, shopMapper.selectById(voucher.getShopId()),
                         seckillOf(voucher));
             }
-            if (!Integer.valueOf(STATUS_OFF).equals(voucher.getStatus())) {
-                throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架状态的券可发布");
+            if (!Integer.valueOf(STATUS_OFF).equals(voucher.getStatus())
+                    && !Integer.valueOf(STATUS_EXPIRED).equals(voucher.getStatus())) {
+                throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅下架或过期状态的券可发布");
             }
             LocalDateTime now = LocalDateTime.now();
             if (!voucher.getEndTime().isAfter(now)) {
@@ -272,7 +275,8 @@ public class AdminVoucherService {
             if (Integer.valueOf(TYPE_SECKILL).equals(voucher.getType())) {
                 ensureSeckillStock(voucher, now);
             }
-            int rows = voucherMapper.updateStatusIf(id, STATUS_OFF, STATUS_ON);
+            int fromStatus = voucher.getStatus();
+            int rows = voucherMapper.updateStatusIf(id, fromStatus, STATUS_ON);
             if (rows == 0) {
                 Voucher latest = voucherMapper.selectById(id);
                 if (latest != null && Integer.valueOf(STATUS_ON).equals(latest.getStatus())) {
@@ -318,10 +322,14 @@ public class AdminVoucherService {
         if (ttlSeconds <= 0) {
             throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "活动已结束，无法发布");
         }
-        redis.opsForValue().setIfAbsent(
-                "seckill:stock:" + voucher.getId(),
-                String.valueOf(stock.getStock()),
-                Duration.ofSeconds(ttlSeconds));
+        String key = "seckill:stock:" + voucher.getId();
+        Duration ttl = Duration.ofSeconds(ttlSeconds);
+        Boolean created = redis.opsForValue().setIfAbsent(
+                key, String.valueOf(stock.getStock()), ttl);
+        if (!Boolean.TRUE.equals(created)) {
+            // 重新上架时保留已有库存值，只按新结束时间延长 key 的过期时间
+            redis.expire(key, ttl);
+        }
     }
 
     private void refreshAfterStatusChange(Long id, boolean addBloom) {

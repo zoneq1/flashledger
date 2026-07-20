@@ -35,7 +35,7 @@ import static org.mockito.Mockito.verify;
 class TimeoutScanJobTest {
 
     @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0").withEnv("TZ", "Asia/Shanghai")
             .withDatabaseName("flashledger")
             .withUsername("test")
             .withPassword("test")

@@ -57,7 +57,7 @@
 | 角色 | 能力 |
 |---|---|
 | 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码 |
-| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、查看本店券对账差异 |
+| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异 |
 | 运营 Admin | 管理全部商户与店铺；创建并上下架券、配置库存与限流、触发对账、查看差异 |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
 
@@ -203,7 +203,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | 表 | 交付 | 关键约束 / 变更点 |
 |---|---|---|
 | `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1）；V11 增 `status`（1 启用 / 0 停用，仅商户使用）与 `uk_shop_id`（一店仅绑定一个商户） |
-| `tb_voucher` | V1 | 加 `begin_time`、`end_time`（活动窗口，`DATETIME(3) NOT NULL`）与 `idx_shop_status(shop_id, status)`、`idx_end_time(end_time)`；V8 加 `stock`、`sold`（普通券 DB 库存） |
+| `tb_voucher` | V1 | 加 `begin_time`、`end_time`（活动窗口，`DATETIME(3) NOT NULL`）与 `idx_shop_status(shop_id, status)`、`idx_end_time(end_time)`；V8 加 `stock`、`sold`（普通券 DB 库存）；`status` 1 上架 / 2 下架 / 3 过期，过期秒杀券由定时任务自动置 3 |
 | `tb_seckill_voucher` | V1 | 加 `init_stock`、`sold`（DB 侧已售计数） |
 | `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`active_key` + `uk_active_user_voucher`（仅活跃订单唯一）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
 | `tb_refund_order` | V1 | 退款单，`uk_order` 防重复退款 |
@@ -576,9 +576,10 @@ CREATE TABLE `tb_reconcile_snapshot` (
 ### 6.0.1 券创建与发布/下架
 
 - **创建**（管理员 `POST /api/v1/admin/voucher`；商户 `POST /api/v1/merchant/voucher`）：要求 `beginTime < endTime`；写入 `tb_voucher` 且 `status=2`（下架）。商户请求的 `shopId` 必须等于绑定店铺，否则 40300。`type=1` 同时写 `tb_seckill_voucher`（`init_stock = stock = 请求库存`，`sold=0`），`type=0` 写 `tb_voucher.stock/sold`。库存创建时一次性写入，作为对账基准，不提供修改库存接口。
-- **发布**（管理员 `POST /api/v1/admin/voucher/{id}/publish`；商户 `POST /api/v1/merchant/voucher/{id}/publish`，仅本店券），body `{"action":"PUBLISH"}`；只允许 `status=2 → 1`，已为 `status=1` 幂等返回；要求 `endTime > now`（过期券不可发布）。秒杀券发布时用 `SETNX seckill:stock:{id}` 按 DB stock 初始化 Redis 库存（TTL 至结束时间 +1 天），券加入布隆过滤器并清理详情缓存。
+- **发布**（管理员 `POST /api/v1/admin/voucher/{id}/publish`；商户 `POST /api/v1/merchant/voucher/{id}/publish`，仅本店券），body `{"action":"PUBLISH"}`；允许 `status=2` 或 `status=3`（过期）`→ 1`，已为 `status=1` 幂等返回；要求 `endTime > now`（过期券未延长结束时间前不可发布）。秒杀券发布时用 `SETNX seckill:stock:{id}` 按 DB stock 初始化 Redis 库存（TTL 至结束时间 +1 天）；库存 key 已存在时不覆盖库存值，但按新的结束时间续期 TTL。券加入布隆过滤器并清理详情缓存。
 - **下架**（同一发布接口）：body `{"action":"UNPUBLISH"}`；只允许 `status=1 → 2`，已为 `status=2` 幂等返回；不删除 Redis 库存 key（保留在途预留），仅清理详情缓存，用户列表不再可见。
-- **编辑**（管理员 `PUT /api/v1/admin/voucher/{id}`；商户 `PUT /api/v1/merchant/voucher/{id}`，仅本店券）：仅 `status=2`（下架）可编辑；可修改 `title`、`subTitle`、`rules`、`payValue`、`actualValue`、`beginTime`、`endTime`，要求 `beginTime < endTime`；`stock`/`type`/`shopId`/`status` 不在编辑范围，请求中携带也会被忽略。秒杀券在同一事务内同步更新 `tb_seckill_voucher.begin_time/end_time`，成功后清理详情缓存；上架（`status=1`）或冻结（`status=0`）返回 40903，他店券返回 40300。
+- **自动过期**：定时任务默认每 60 秒（`flashledger.voucher.expire.interval-ms`，首次延迟 `initial-delay-ms`）把 `type=1 AND status=1 AND end_time <= now` 的秒杀券条件更新为 `status=3`（过期），不处理冻结/下架券与普通券；不删除 Redis 库存 key。首页 `GET /api/v1/voucher/list` 查询额外过滤 `end_time > now`（对所有券类型生效），因此即使定时任务尚未执行，过期券也不会出现在列表。
+- **编辑**（管理员 `PUT /api/v1/admin/voucher/{id}`；商户 `PUT /api/v1/merchant/voucher/{id}`，仅本店券）：仅 `status=2`（下架）或 `status=3`（过期）可编辑；可修改 `title`、`subTitle`、`rules`、`payValue`、`actualValue`、`beginTime`、`endTime`，要求 `beginTime < endTime`；`stock`/`type`/`shopId`/`status` 不在编辑范围，请求中携带也会被忽略。秒杀券在同一事务内同步更新 `tb_seckill_voucher.begin_time/end_time`，成功后清理详情缓存；过期券编辑后状态仍为 `status=3`，延长结束时间后可重新发布；上架（`status=1`）或冻结（`status=0`）返回 40903，他店券返回 40300。
 - **列表**：管理端 `GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券；商户端 `GET /api/v1/merchant/voucher/list` 仅返回绑定店铺的券。
 - **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录，已有 token 访问商户接口返回 40300。
 

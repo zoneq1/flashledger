@@ -79,6 +79,11 @@ flashledger:
     consume-batch-size: 32
     # 消费失败的最大重投次数，超过后进入 %DLQ%
     max-reconsume-times: 5
+  voucher:
+    # 秒杀券到期自动下架
+    expire:
+      interval-ms: 60000
+      initial-delay-ms: 30000
   seckill:
     # 订单消费线程数
     consumer-threads: 20

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Countdown from '../components/Countdown.vue';
 import { api } from '../lib/api';
+import { authState } from '../lib/auth';
 import { dateTime, money, serial, toTimestamp } from '../lib/format';
 import { notify } from '../lib/ui';
 
@@ -16,6 +17,7 @@ const now = ref(Date.now());
 let clock = null;
 
 const isSeckill = computed(() => Number(voucher.value?.type) === 1);
+const isMerchant = computed(() => Number(authState.user?.role) === 2);
 const stock = computed(() => Number(voucher.value?.stock || 0));
 const total = computed(() => Number(voucher.value?.total || 0));
 const soldOut = computed(() => stock.value <= 0);
@@ -34,6 +36,9 @@ const soldPercent = computed(() => {
     return Math.max(0, Math.min(100, ((total.value - stock.value) / total.value) * 100));
 });
 const buyLabel = computed(() => {
+    if (isMerchant.value) {
+        return '商户账号不可购买';
+    }
     if (soldOut.value) {
         return '已售罄';
     }
@@ -45,7 +50,7 @@ const buyLabel = computed(() => {
     }
     return isSeckill.value ? '立即秒杀' : '立即下单';
 });
-const canBuy = computed(() => !busy.value && !soldOut.value && started.value && !ended.value);
+const canBuy = computed(() => !isMerchant.value && !busy.value && !soldOut.value && started.value && !ended.value);
 
 async function load() {
     loading.value = true;
@@ -211,7 +216,8 @@ onUnmounted(() => {
                     {{ busy ? '处理中…' : buyLabel }}
                 </button>
 
-                <p v-if="soldOut" class="buy-hint">库存已归零，等活动补票或换一张。</p>
+                <p v-if="isMerchant" class="buy-hint">商户账号仅用于管理本店券，不能购买任何券。</p>
+                <p v-else-if="soldOut" class="buy-hint">库存已归零，等活动补票或换一张。</p>
                 <p v-else-if="!started" class="buy-hint">还没到开售时间，先收好这张票面。</p>
                 <p v-else-if="ended" class="buy-hint">本场已结束，看看其他在售票。</p>
                 <p v-else class="buy-hint">

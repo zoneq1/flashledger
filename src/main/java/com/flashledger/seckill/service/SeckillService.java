@@ -11,6 +11,7 @@ import com.flashledger.order.dto.OrderMessage;
 import com.flashledger.order.dto.TimeoutMessage;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.seckill.dto.SeckillResponse;
+import com.flashledger.user.service.PurchaseGuard;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import io.micrometer.core.instrument.Timer;
@@ -49,6 +50,7 @@ public class SeckillService {
     private final TimeoutProducer timeoutProducer;
     private final VoucherOrderMapper orderMapper;
     private final OrderMetrics metrics;
+    private final PurchaseGuard purchaseGuard;
 
     public SeckillService(SeckillActivityCache activityCache,
                           VoucherMapper voucherMapper,
@@ -57,7 +59,8 @@ public class SeckillService {
                           OrderProducer orderProducer,
                           TimeoutProducer timeoutProducer,
                           VoucherOrderMapper orderMapper,
-                          OrderMetrics metrics) {
+                          OrderMetrics metrics,
+                          PurchaseGuard purchaseGuard) {
         this.activityCache = activityCache;
         this.voucherMapper = voucherMapper;
         this.idWorker = idWorker;
@@ -66,6 +69,7 @@ public class SeckillService {
         this.timeoutProducer = timeoutProducer;
         this.orderMapper = orderMapper;
         this.metrics = metrics;
+        this.purchaseGuard = purchaseGuard;
     }
 
     /**
@@ -88,6 +92,7 @@ public class SeckillService {
     }
 
     private SeckillResponse doSeckill(Long voucherId, Long userId) {
+        purchaseGuard.requirePurchaser(userId);
         SeckillActivity activity = activityCache.get(voucherId);
         if (activity == null) {
             Voucher voucher = voucherMapper.selectById(voucherId);

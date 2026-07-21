@@ -9,6 +9,7 @@ import com.flashledger.infra.web.AuthContext;
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.dto.OrderCreateVO;
 import com.flashledger.order.mapper.VoucherOrderMapper;
+import com.flashledger.user.service.PurchaseGuard;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import org.slf4j.Logger;
@@ -32,17 +33,20 @@ public class OrdinaryOrderService {
     private final RedisIdWorker idWorker;
     private final TimeoutProducer timeoutProducer;
     private final TransactionTemplate transactionTemplate;
+    private final PurchaseGuard purchaseGuard;
 
     public OrdinaryOrderService(VoucherMapper voucherMapper,
                                 VoucherOrderMapper orderMapper,
                                 RedisIdWorker idWorker,
                                 TimeoutProducer timeoutProducer,
-                                TransactionTemplate transactionTemplate) {
+                                TransactionTemplate transactionTemplate,
+                                PurchaseGuard purchaseGuard) {
         this.voucherMapper = voucherMapper;
         this.orderMapper = orderMapper;
         this.idWorker = idWorker;
         this.timeoutProducer = timeoutProducer;
         this.transactionTemplate = transactionTemplate;
+        this.purchaseGuard = purchaseGuard;
     }
 
     /**
@@ -50,6 +54,7 @@ public class OrdinaryOrderService {
      */
     public OrderCreateVO create(Long voucherId) {
         Long userId = AuthContext.getUserId();
+        purchaseGuard.requirePurchaser(userId);
         Voucher voucher = requireOrdinaryVoucher(voucherId);
 
         VoucherOrder existing = findActive(userId, voucherId);

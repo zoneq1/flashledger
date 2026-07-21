@@ -57,7 +57,7 @@
 | 角色 | 能力 |
 |---|---|
 | 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码 |
-| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异 |
+| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异；不能购买任何券（下单、秒杀、支付返回 40300） |
 | 运营 Admin | 管理全部商户与店铺；创建并上下架券、配置库存与限流、触发对账、查看差异 |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
 
@@ -582,6 +582,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 - **编辑**（管理员 `PUT /api/v1/admin/voucher/{id}`；商户 `PUT /api/v1/merchant/voucher/{id}`，仅本店券）：仅 `status=2`（下架）或 `status=3`（过期）可编辑；可修改 `title`、`subTitle`、`rules`、`payValue`、`actualValue`、`beginTime`、`endTime`，要求 `beginTime < endTime`；`stock`/`type`/`shopId`/`status` 不在编辑范围，请求中携带也会被忽略。秒杀券在同一事务内同步更新 `tb_seckill_voucher.begin_time/end_time`，成功后清理详情缓存；过期券编辑后状态仍为 `status=3`，延长结束时间后可重新发布；上架（`status=1`）或冻结（`status=0`）返回 40903，他店券返回 40300。
 - **列表**：管理端 `GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券；商户端 `GET /api/v1/merchant/voucher/list` 仅返回绑定店铺的券。
 - **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录，已有 token 访问商户接口返回 40300。
+- **购买限制**：商户账号（含停用）不能购买任何券，`POST /api/v1/order`、`POST /api/v1/seckill/{voucherId}`、`POST /api/v1/order/{orderId}/pay` 统一返回 40300「商户账号不能购买券」；校验发生在查在途订单、扣库存与 Redis 预扣之前。已有商户订单仍可查看、取消、退款。管理员与普通用户不受影响。
 
 > 边界要说清：**没有任何 MQ 能给你 exactly-once**（Kafka 的事务消息也只是"消费—生产"闭环）。幂等、唯一索引、对账一样都不能少。换 MQ 换的是投递与重试的"基础设施负担"，不换正确性模型。
 

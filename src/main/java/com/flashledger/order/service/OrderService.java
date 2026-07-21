@@ -11,6 +11,7 @@ import com.flashledger.order.dto.OrderVO;
 import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.shop.domain.Shop;
 import com.flashledger.shop.mapper.ShopMapper;
+import com.flashledger.user.service.PurchaseGuard;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -46,18 +47,21 @@ public class OrderService {
     private final ShopMapper shopMapper;
     private final StringRedisTemplate redis;
     private final TimeoutService timeoutService;
+    private final PurchaseGuard purchaseGuard;
     private final SecureRandom random = new SecureRandom();
 
     public OrderService(VoucherOrderMapper orderMapper,
                         VoucherMapper voucherMapper,
                         ShopMapper shopMapper,
                         StringRedisTemplate redis,
-                        TimeoutService timeoutService) {
+                        TimeoutService timeoutService,
+                        PurchaseGuard purchaseGuard) {
         this.orderMapper = orderMapper;
         this.voucherMapper = voucherMapper;
         this.shopMapper = shopMapper;
         this.redis = redis;
         this.timeoutService = timeoutService;
+        this.purchaseGuard = purchaseGuard;
     }
 
     public OrderPageVO page(int pageNo, int size, Integer status) {
@@ -155,6 +159,7 @@ public class OrderService {
      */
     public OrderVO pay(Long orderId) {
         VoucherOrder order = requireOwned(orderId);
+        purchaseGuard.requirePurchaser(AuthContext.getUserId());
         if (Integer.valueOf(2).equals(order.getStatus())) {
             return toVO(order);
         }

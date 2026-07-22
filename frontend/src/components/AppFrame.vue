@@ -9,18 +9,29 @@ const today = todayLabel();
 const userName = computed(() => authState.user?.name || '演示用户');
 
 const nav = computed(() => {
-    const items = [
-        { to: '/home', idx: '01', label: '首页' },
-        { to: '/orders', idx: '02', label: '订单' },
-        { to: '/verify', idx: '03', label: '核销' }
-    ];
-    if (authState.user?.role === 2) {
-        items.push({ to: '/merchant', idx: '04', label: '商户工作台' });
+    const role = Number(authState.user?.role);
+    if (role === 1) {
+        return [
+            { to: '/home', idx: '01', label: '首页' },
+            { to: '/admin/orders', idx: '02', label: '订单管理' },
+            { to: '/verify', idx: '03', label: '核销' },
+            { to: '/admin', idx: '04', label: '后台' }
+        ];
     }
-    if (authState.user?.role === 1) {
-        items.push({ to: '/admin', idx: '04', label: '后台' });
+    if (role === 2) {
+        return [
+            { to: '/home', idx: '01', label: '首页' },
+            { to: '/merchant', idx: '02', label: '商户工作台' },
+            { to: '/verify', idx: '03', label: '本店核销' }
+        ];
     }
-    return items;
+    if (role === 0) {
+        return [
+            { to: '/home', idx: '01', label: '首页' },
+            { to: '/orders', idx: '02', label: '我的订单' }
+        ];
+    }
+    return [{ to: '/home', idx: '01', label: '首页' }];
 });
 
 function signOut() {

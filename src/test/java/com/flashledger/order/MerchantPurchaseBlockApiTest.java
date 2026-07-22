@@ -35,7 +35,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * 商户购买限制集成测试：商户账号不能普通下单、秒杀或支付，普通用户不受影响。
+ * 购买资格限制集成测试：商户与管理员账号均不能普通下单、秒杀或支付，普通用户不受影响。
  */
 @Testcontainers
 @ActiveProfiles("test")
@@ -79,10 +79,11 @@ class MerchantPurchaseBlockApiTest {
 
     @BeforeEach
     void prepare() {
-        jdbc.update("DELETE FROM tb_voucher_order WHERE id = 9703 OR voucher_id IN (9701, 9702)");
+        jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id IN (9701, 9702)");
         jdbc.update("DELETE FROM tb_seckill_voucher WHERE voucher_id IN (9701, 9702)");
         jdbc.update("DELETE FROM tb_voucher WHERE id IN (9701, 9702)");
         jdbc.update("UPDATE tb_user SET role = 2, shop_id = 1, status = 1 WHERE phone = '13700000000'");
+        jdbc.update("UPDATE tb_user SET role = 1, shop_id = NULL, status = 1 WHERE phone = '13900000000'");
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         LocalDateTime now = LocalDateTime.now();
@@ -148,6 +149,52 @@ class MerchantPurchaseBlockApiTest {
         assertEquals(HttpStatus.OK, cancel.getStatusCode());
         assertEquals(4, jdbc.queryForObject(
                 "SELECT status FROM tb_voucher_order WHERE id = 9703", Integer.class));
+    }
+
+    @Test
+    void adminCannotCreateOrdinaryOrder() {
+        String token = login("13900000000");
+
+        ResponseEntity<JsonNode> response = post(token, "/api/v1/order", Map.of("voucherId", 9701));
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(40300, response.getBody().path("code").asInt());
+        assertEquals("管理员账号不能购买券", response.getBody().path("msg").asText());
+        assertEquals(0, orderCount(9701));
+        assertEquals(5, voucherStock(9701));
+    }
+
+    @Test
+    void adminCannotSeckill() {
+        String token = login("13900000000");
+
+        ResponseEntity<JsonNode> response = post(token, "/api/v1/seckill/9702", Map.of());
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(40300, response.getBody().path("code").asInt());
+        assertEquals("管理员账号不能购买券", response.getBody().path("msg").asText());
+        assertEquals(0, orderCount(9702));
+        assertEquals("5", redis.opsForValue().get("seckill:stock:9702"));
+        assertEquals(0, redis.opsForZSet().zCard("seckill:pend:9702"));
+    }
+
+    @Test
+    void adminCannotPayExistingPendingOrder() {
+        String token = login("13900000000");
+        Long adminId = jdbc.queryForObject(
+                "SELECT id FROM tb_user WHERE phone = '13900000000'", Long.class);
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE tb_voucher SET stock = stock - 1, sold = sold + 1 WHERE id = 9701");
+        jdbc.update("INSERT INTO tb_voucher_order "
+                        + "(id, user_id, voucher_id, amount, status, create_time) VALUES (9704, ?, 9701, 9.90, 1, ?)",
+                adminId, now);
+
+        ResponseEntity<JsonNode> pay = post(token, "/api/v1/order/9704/pay", Map.of());
+        assertEquals(HttpStatus.FORBIDDEN, pay.getStatusCode());
+        assertEquals(40300, pay.getBody().path("code").asInt());
+        assertEquals("管理员账号不能购买券", pay.getBody().path("msg").asText());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT status FROM tb_voucher_order WHERE id = 9704", Integer.class));
     }
 
     @Test

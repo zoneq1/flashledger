@@ -1,8 +1,8 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { api } from '../lib/api';
 import { authState } from '../lib/auth';
-import { notify } from '../lib/ui';
+import { askConfirm, notify } from '../lib/ui';
 
 const shops = ref([]);
 const shopId = ref('');
@@ -12,6 +12,10 @@ const busy = ref(false);
 const loadingShops = ref(false);
 const result = ref(null);
 const lockedShop = Boolean(authState.user?.role === 2 && authState.user?.shopId);
+const lockedShopName = computed(() => {
+    const hit = shops.value.find((shop) => String(shop.id) === String(authState.user?.shopId));
+    return hit?.name || '';
+});
 
 onMounted(async () => {
     loadingShops.value = true;
@@ -41,6 +45,17 @@ async function submit() {
     }
     if (!shopId.value) {
         error.value = '请选择核销门店';
+        return;
+    }
+    const shopName = shops.value.find((shop) => String(shop.id) === String(shopId.value))?.name
+        || `门店 ${shopId.value}`;
+    const ok = await askConfirm({
+        title: '确认核销',
+        message: `确认核销券码 ${normalized}（${shopName}）？核销后不可撤销。`,
+        confirmText: '确认核销',
+        tone: 'danger'
+    });
+    if (!ok) {
         return;
     }
     busy.value = true;
@@ -77,13 +92,17 @@ async function submit() {
                     <span class="desk-status">接口已接入</span>
                 </div>
 
-                <label class="code-field">
+                <label v-if="!lockedShop" class="code-field">
                     <span>核销门店</span>
-                    <select v-model="shopId" name="shopId" :disabled="loadingShops || shops.length === 0 || lockedShop">
+                    <select v-model="shopId" name="shopId" :disabled="loadingShops || shops.length === 0">
                         <option v-if="shops.length === 0" value="">{{ loadingShops ? '加载中…' : '暂无门店' }}</option>
                         <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
                     </select>
                 </label>
+                <div v-else class="code-field">
+                    <span>核销门店</span>
+                    <div class="locked-shop">{{ lockedShopName || '—' }}</div>
+                </div>
 
                 <label class="code-field">
                     <span>12 位核销码</span>
@@ -267,6 +286,18 @@ async function submit() {
     border-color: var(--cobalt);
     outline: 1px solid var(--cobalt);
     outline-offset: 0;
+}
+
+.locked-shop {
+    display: flex;
+    align-items: center;
+    height: 48px;
+    margin-top: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 14px;
 }
 
 .verify-result {

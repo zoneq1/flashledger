@@ -255,5 +255,22 @@ export const api = {
             method: 'POST',
             body: { status }
         });
+    },
+
+    listAdminOrders({ page = 1, size = 10, shopId, status, date } = {}) {
+        const params = new URLSearchParams({
+            page: String(page),
+            size: String(size)
+        });
+        if (shopId !== undefined && shopId !== null && shopId !== '') {
+            params.set('shopId', String(shopId));
+        }
+        if (status !== undefined && status !== null && status !== '' && status !== 'ALL') {
+            params.set('status', String(status));
+        }
+        if (date) {
+            params.set('date', date);
+        }
+        return request(`/admin/order/page?${params.toString()}`);
     }
 };

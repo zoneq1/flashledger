@@ -3,6 +3,7 @@ package com.flashledger.order.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.flashledger.order.domain.VoucherOrder;
+import com.flashledger.order.dto.AdminOrderRow;
 import com.flashledger.order.dto.OrderFlowRow;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -90,4 +91,28 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
                                       @Param("start") LocalDateTime start,
                                       @Param("end") LocalDateTime end,
                                       @Param("status") Integer status);
+
+    /**
+     * 管理端全平台订单分页：可选按店铺、状态、下单自然日过滤，按下单时间倒序。
+     */
+    @Select("<script>"
+            + "SELECT v.shop_id AS shopId, s.name AS shopName, o.user_id AS userId, "
+            + "o.id AS orderId, v.title AS voucherTitle, o.amount AS amount, o.status AS status, "
+            + "o.create_time AS createTime, o.pay_time AS payTime, "
+            + "o.use_time AS useTime, o.refund_time AS refundTime "
+            + "FROM tb_voucher_order o "
+            + "JOIN tb_voucher v ON v.id = o.voucher_id "
+            + "JOIN tb_shop s ON s.id = v.shop_id "
+            + "WHERE o.status &lt;&gt; 0 "
+            + "<if test='shopId != null'>AND v.shop_id = #{shopId} </if>"
+            + "<if test='status != null'>AND o.status = #{status} </if>"
+            + "<if test='start != null'>AND o.create_time &gt;= #{start} "
+            + "AND o.create_time &lt; #{end} </if>"
+            + "ORDER BY o.create_time DESC, o.id DESC"
+            + "</script>")
+    Page<AdminOrderRow> selectAdminOrderPage(Page<AdminOrderRow> page,
+                                             @Param("shopId") Long shopId,
+                                             @Param("start") LocalDateTime start,
+                                             @Param("end") LocalDateTime end,
+                                             @Param("status") Integer status);
 }

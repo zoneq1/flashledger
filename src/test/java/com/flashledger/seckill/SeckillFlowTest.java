@@ -214,7 +214,7 @@ class SeckillFlowTest {
     }
 
     @Test
-    void reorderAfterCancel() throws Exception {
+    void cancelKeepsPermanentLimit() throws Exception {
         String phone = "13900000005";
         String token = login(phone);
         Long userId = jdbc.queryForObject(
@@ -239,40 +239,31 @@ class SeckillFlowTest {
         assertEquals("CANCELLED", canceled.getBody().path("data").path("status").asText());
         assertEquals(37, stock());
         assertEquals(163, sold());
-        assertEquals(0L, redis.opsForHash().size("seckill:order:1"));
+        // 取消后仍保留用户订单占位，不允许再次抢购
+        assertEquals(1L, redis.opsForHash().size("seckill:order:1"));
+        assertEquals(order1, redis.opsForHash().get("seckill:order:1", String.valueOf(userId)));
 
         Map<String, Object> canceledRow = jdbc.queryForMap(
-                "SELECT status, active_key FROM tb_voucher_order WHERE id = ?",
+                "SELECT status, buyer_key FROM tb_voucher_order WHERE id = ?",
                 Long.valueOf(order1));
         assertEquals(4, ((Number) canceledRow.get("status")).intValue());
-        assertTrue(canceledRow.get("active_key") == null);
+        assertEquals(userId + ":1", canceledRow.get("buyer_key"));
 
-        // 取消后同一用户再次抢同一张券，得到新订单
+        // 取消后同一用户再次抢同一张券：返回原订单号，不扣库存、不投递新消息
         JsonNode second = seckill(token, 1);
         assertEquals(0, second.path("code").asInt());
-        String order2 = second.path("data").path("orderId").asText();
-        assertNotEquals(order1, order2);
-        assertFalse(second.path("data").path("duplicated").asBoolean());
+        assertEquals(order1, second.path("data").path("orderId").asText());
+        assertTrue(second.path("data").path("duplicated").asBoolean());
+        verify(orderProducer, times(1)).send(any());
 
-        ArgumentCaptor<OrderMessage> secondCaptor = ArgumentCaptor.forClass(OrderMessage.class);
-        verify(orderProducer, times(2)).send(secondCaptor.capture());
-        List<OrderMessage> messages = secondCaptor.getAllValues();
-        assertEquals(ConsumeConcurrentlyStatus.CONSUME_SUCCESS,
-                consume(List.of(messages.get(1))));
+        assertEquals(1, countOrders());
+        assertEquals(37, stock());
+        assertEquals(163, sold());
+        assertEquals(0L, redis.opsForZSet().zCard("seckill:pend:1"));
 
-        assertEquals(2, countOrders());
-        assertEquals(36, stock());
-        assertEquals(164, sold());
-
-        Map<String, Object> activeRow = jdbc.queryForMap(
-                "SELECT status, active_key FROM tb_voucher_order WHERE id = ?",
-                Long.valueOf(order2));
-        assertEquals(1, ((Number) activeRow.get("status")).intValue());
-        assertEquals(userId + ":1", activeRow.get("active_key"));
-
-        JsonNode stored = order(token, order2);
+        JsonNode stored = order(token, order1);
         assertEquals(0, stored.path("code").asInt());
-        assertEquals("PENDING", stored.path("data").path("status").asText());
+        assertEquals("CANCELLED", stored.path("data").path("status").asText());
     }
 
     private ResponseEntity<JsonNode> cancelOrder(String token, String orderId) {

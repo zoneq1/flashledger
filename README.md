@@ -32,7 +32,7 @@ RocketMQ 5.x
 
 关键设计：
 
-- 秒杀链路先在 Redis 用 Lua 原子预扣并记录在途占位，再发 RocketMQ 异步落单；重复下单由唯一索引与台账幂等挡掉。
+- 秒杀链路先在 Redis 用 Lua 原子预扣并记录在途占位，再发 RocketMQ 异步落单；秒杀券每人永久一单（取消/退款后仍不能重复购买），最终由 DB 唯一键 `uk_seckill_buyer` 兜底；普通券不限购，可重复下单。
 - 核销在一个本地事务内完成 `CAS 2→3 + 写 SETTLE 本地消息`；订单退款走 `2→5→6`，`REFUND` 消息经本地消息表可靠投递，`stock_backed` 保证库存只回补一次。
 - 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。平台按店铺佣金率（默认 5%）抽佣，日结单保存费率快照、平台服务费和商户应结；费率变更只影响后续草稿重算，不覆盖已确认日结。
 - 对账快照定时记录 Redis 与 DB 库存/订单差异，结果写入 `tb_reconcile_snapshot`。
@@ -118,7 +118,7 @@ mvn spring-boot:run
 | GET | `/api/v1/voucher/list` | 券列表（`shopId`），仅返回上架且未过期的券 |
 | GET | `/api/v1/voucher/{id}` | 券详情 |
 | POST | `/api/v1/seckill/{voucherId}` | 秒杀（Redis 预扣 + MQ 异步落单，幂等） |
-| POST | `/api/v1/order` | 普通券下单 |
+| POST | `/api/v1/order` | 普通券下单（同一用户同一券可下多单） |
 | GET | `/api/v1/order/page` | 我的订单分页 |
 | GET | `/api/v1/order/{orderId}` | 订单详情 |
 | POST | `/api/v1/order/{orderId}/pay` | 支付 |
@@ -153,7 +153,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 158 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询等）。
+当前基线为 160 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购等）。
 
 ## 预检、一键验收与 CI
 

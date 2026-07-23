@@ -78,7 +78,7 @@ async function buy() {
     try {
         if (isSeckill.value) {
             const result = await api.seckill(voucher.value.id);
-            notify(result.duplicated ? '你已有一张在途订单，正在带你去查看' : '已锁单，正在落库', 'success');
+            notify(result.duplicated ? '该券每人限购一单，正在带你去查看订单' : '已锁单，正在落库', 'success');
             router.push({ path: '/orders', query: { focus: result.orderId } });
         } else {
             const order = await api.createOrder(voucher.value.id);

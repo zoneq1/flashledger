@@ -90,6 +90,7 @@ public class OrderBatchWriter {
             int duplicates = rows.size() - insertedCount;
             if (duplicates > 0) {
                 metrics.duplicate(voucherId, duplicates);
+                handleBuyerDuplicates(voucherId, rows);
             }
             clearPending(voucherId, rows);
             log.info("批量落库完成，voucherId={}，本批={}，实际插入={}",
@@ -114,11 +115,62 @@ public class OrderBatchWriter {
         order.setId(message.orderId());
         order.setUserId(message.userId());
         order.setVoucherId(message.voucherId());
+        order.setBuyerKey(message.userId() + ":" + message.voucherId());
         order.setAmount(message.amount());
         order.setStatus(1);
         order.setCreateTime(LocalDateTime.ofInstant(
                 Instant.ofEpochMilli(message.createTime()), ZoneId.systemDefault()));
         return order;
+    }
+
+    /**
+     * 插入被忽略的行可能是同一消息重投（原订单已在库），也可能是 Redis 占位丢失后
+     * 同一用户的新预扣被 buyer_key 唯一索引挡住。后者要回补 Redis 并指回历史原单。
+     */
+    private void handleBuyerDuplicates(Long voucherId, List<OrderMessage> rows) {
+        List<Long> orderIds = rows.stream().map(OrderMessage::orderId).toList();
+        Set<Long> existingIds = orderMapper.selectBatchIds(orderIds).stream()
+                .map(VoucherOrder::getId)
+                .collect(Collectors.toSet());
+        for (OrderMessage message : rows) {
+            if (existingIds.contains(message.orderId())) {
+                continue;
+            }
+            VoucherOrder original = orderMapper.selectByBuyerKey(
+                    message.userId() + ":" + message.voucherId());
+            if (original != null && !original.getId().equals(message.orderId())) {
+                compensateBuyerDuplicate(voucherId, message, original.getId());
+            }
+        }
+    }
+
+    /**
+     * 买家永久限购命中：退还本次 Redis 预扣、删除新单快照，并把占位指回原单号。
+     */
+    private void compensateBuyerDuplicate(Long voucherId, OrderMessage message, Long originalOrderId) {
+        String stockKey = "seckill:stock:" + voucherId;
+        String pendingKey = "seckill:pend:" + voucherId;
+        String orderKey = "seckill:order:" + voucherId;
+        String retryKey = "seckill:retry:" + voucherId;
+        String userId = String.valueOf(message.userId());
+        String newOrderId = String.valueOf(message.orderId());
+        try {
+            if (Boolean.TRUE.equals(redis.hasKey(stockKey))) {
+                redis.opsForValue().increment(stockKey);
+            }
+            redis.opsForZSet().remove(pendingKey, message.userId() + ":" + message.orderId());
+            Object current = redis.opsForHash().get(orderKey, userId);
+            if (current == null || newOrderId.equals(current)) {
+                redis.opsForHash().put(orderKey, userId, String.valueOf(originalOrderId));
+            }
+            redis.opsForHash().delete(retryKey, newOrderId);
+            redis.delete("seckill:order:meta:" + message.orderId());
+        } catch (Exception e) {
+            log.error("永久限购兜底补偿 Redis 失败，voucherId={}，orderId={}，原单={}",
+                    voucherId, message.orderId(), originalOrderId, e);
+        }
+        log.warn("买家已有同券订单，取消本次预扣并指向原单 voucherId={} newOrderId={} originalOrderId={}",
+                voucherId, message.orderId(), originalOrderId);
     }
 
     /**
@@ -148,6 +200,12 @@ public class OrderBatchWriter {
         for (OrderMessage message : rows) {
             if (existing.contains(message.orderId())) {
                 clearPending(voucherId, List.of(message));
+                continue;
+            }
+            VoucherOrder original = orderMapper.selectByBuyerKey(
+                    message.userId() + ":" + message.voucherId());
+            if (original != null && !original.getId().equals(message.orderId())) {
+                compensateBuyerDuplicate(voucherId, message, original.getId());
             } else {
                 compensateOne(voucherId, message);
             }
@@ -160,10 +218,16 @@ public class OrderBatchWriter {
         String orderKey = "seckill:order:" + voucherId;
         String retryKey = "seckill:retry:" + voucherId;
         try {
-            redis.opsForValue().increment(stockKey);
+            if (Boolean.TRUE.equals(redis.hasKey(stockKey))) {
+                redis.opsForValue().increment(stockKey);
+            }
             redis.opsForZSet().remove(pendingKey, message.userId() + ":" + message.orderId());
-            redis.opsForHash().delete(orderKey, String.valueOf(message.userId()));
-            redis.opsForHash().delete(retryKey, String.valueOf(message.userId()));
+            Object current = redis.opsForHash().get(orderKey, String.valueOf(message.userId()));
+            if (String.valueOf(message.orderId()).equals(current)) {
+                redis.opsForHash().delete(orderKey, String.valueOf(message.userId()));
+            }
+            redis.opsForHash().delete(retryKey, String.valueOf(message.orderId()));
+            redis.delete("seckill:order:meta:" + message.orderId());
         } catch (Exception e) {
             log.error("补偿 Redis 失败，voucherId={}，orderId={}",
                     voucherId, message.orderId(), e);

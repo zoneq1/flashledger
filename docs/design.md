@@ -66,7 +66,7 @@
 | 编号 | 用例 | 关键约束 |
 |---|---|---|
 | UC-01 | 发布秒杀券 | 库存一次性设定，写入 `init_stock` 作为对账基准 |
-| UC-02 | 秒杀下单 | 一人同时一单、取消/退款后可重新抢、库存不足即失败、返回可查询的 orderId |
+| UC-02 | 秒杀下单 | 每人永久一单（取消/退款后也不能再抢）、库存不足即失败、返回可查询的 orderId |
 | UC-03 | 订单落库（异步） | 至少一次 + 幂等；顺序无关 |
 | UC-04 | 支付 | 仅 1→2；重复回调幂等 |
 | UC-05 | 超时取消 | 未支付超 30min → 4，回补库存（MQ 延时消息触发） |
@@ -142,7 +142,7 @@
 
 | 模块 | 职责 | 关键类 |
 |---|---|---|
-| `seckill` | 预扣、一人同时一单、投递、在途台账补发 | `SeckillService`、`PendRetryJob`、`seckill.lua` |
+| `seckill` | 预扣、每人永久一单、投递、在途台账补发 | `SeckillService`、`PendRetryJob`、`seckill.lua` |
 | `order` | 落库（含批量）、状态机、超时取消、查询 | `OrderService`、`OrderBatchWriter`、`OrderStateMachine`、`TimeoutConsumer` |
 | `refund` | 退款单、本地消息表、补偿执行 | `RefundService`、`OutboxPublisher`、`RefundWorker` |
 | `verify` | 券码生成与核销 | `VerifyService`、`VerifyCodeGenerator` |
@@ -205,7 +205,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1）；V11 增 `status`（1 启用 / 0 停用，仅商户使用）与 `uk_shop_id`（一店仅绑定一个商户）；`tb_shop` V12 增 `commission_rate`（平台佣金率 0~1，默认 0.05） |
 | `tb_voucher` | V1 | 加 `begin_time`、`end_time`（活动窗口，`DATETIME(3) NOT NULL`）与 `idx_shop_status(shop_id, status)`、`idx_end_time(end_time)`；V8 加 `stock`、`sold`（普通券 DB 库存）；`status` 1 上架 / 2 下架 / 3 过期，过期秒杀券由定时任务自动置 3 |
 | `tb_seckill_voucher` | V1 | 加 `init_stock`、`sold`（DB 侧已售计数） |
-| `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`active_key` + `uk_active_user_voucher`（仅活跃订单唯一）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
+| `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`buyer_key` + `uk_seckill_buyer`（秒杀券每人永久一单，普通券为 NULL）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
 | `tb_refund_order` | V1 | 退款单，`uk_order` 防重复退款 |
 | `tb_local_message` | V1 | 事务性 outbox，`uk_biz` 防重复入表 |
 | `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
@@ -224,7 +224,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）。迁移测试断言 `flyway_schema_history` 为 12 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）。迁移测试断言 `flyway_schema_history` 为 13 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -236,14 +236,10 @@ ALTER TABLE tb_voucher_order
   ADD COLUMN `request_id`  varchar(64) NULL COMMENT '客户端幂等键，可选',
   ADD COLUMN `amount`      decimal(10,2) NOT NULL COMMENT '支付金额快照（元）',
   ADD COLUMN `cancel_time` datetime(3) NULL COMMENT '取消时间，1→4 时写入',
-  ADD COLUMN `active_key` varchar(64)
-    GENERATED ALWAYS AS (
-      CASE WHEN `status` IN (1, 2, 3, 5)
-           THEN CONCAT(`user_id`, ':', `voucher_id`)
-           ELSE NULL END
-    ) STORED COMMENT '活跃订单唯一键；取消/退款后为 NULL',
+  ADD COLUMN `buyer_key` varchar(64) NULL
+    COMMENT '秒杀券永久限购键 user_id:voucher_id；普通券为 NULL',
   ADD UNIQUE KEY `uk_request_id` (`request_id`),
-  ADD UNIQUE KEY `uk_active_user_voucher` (`active_key`),
+  ADD UNIQUE KEY `uk_seckill_buyer` (`buyer_key`),
   ADD UNIQUE KEY `uk_verify_code` (`verify_code`),
   ADD KEY `idx_user_status_create` (`user_id`, `status`, `create_time`),
   ADD KEY `idx_status_create` (`status`, `create_time`),
@@ -252,7 +248,7 @@ ALTER TABLE tb_voucher_order
 ```
 
 要点：
-- `uk_active_user_voucher` 是"一人同时一单"的**最终事实**：`active_key` 只在状态 1/2/3/5 时生成，取消（4）/退款（6）后为 `NULL`，历史订单保留且可重新抢。Redis 的 `HGET seckill:order:{vid}` 只是快速失败，唯一索引才是兜底；插入捕获 `DuplicateKeyException` 视为**幂等成功**，不报错。
+- `uk_seckill_buyer` 是秒杀券"每人永久一单"的**最终事实**：下单时写入 `user_id:voucher_id`，取消（4）/退款（6）后不清空，同一用户对同一秒杀券永久不能再下新单；普通券 `buyer_key` 为 `NULL`（唯一索引允许多个 NULL），同一用户可下多单。Redis 的 `HGET seckill:order:{vid}` 只是快速失败与幂等返回原单号的缓存；唯一索引兜底时，消费端回补本次 Redis 预扣并把占位指回原订单号。历史重复秒杀单在 V13 回填时只保留最早一笔的 `buyer_key`，其余为 `NULL`；`active_key` 与 `uk_active_user_voucher` 已由 V13 删除。
 - `verify_code` 只在支付成功后异步生成，未支付为 `NULL`（MySQL 唯一索引允许多个 NULL）。
 - `amount` 是**下单时写死的支付金额快照**，退款与结算都取它，不再回查 `tb_voucher.pay_value`；券价后续调整不影响历史订单。
 - `uk_request_id` 是接口重试的**最终闸门**：Redis `SETNX idem:{uid}:{rid}` 只做快速失败，并发穿透时由唯一索引兜底；插入冲突即视为同一请求已成功，按 `request_id` 且校验 `user_id` 回查并返回原单，不报 500。
@@ -423,7 +419,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 2 | GET | `/api/v1/voucher/{id}` | 券详情（缓存读） | 是 |
 | 3 | GET | `/api/v1/voucher/list?shopId=` | 商户券列表 | 是 |
 | 4 | POST | `/api/v1/seckill/{voucherId}` | **秒杀下单** | 是（唯一索引） |
-| 5 | POST | `/api/v1/order` | **普通券下单** `{voucherId}`；`type=0` 直接 DB 扣库存，`type=1` 拒绝 | 是（`uk_active_user_voucher`） |
+| 5 | POST | `/api/v1/order` | **普通券下单** `{voucherId}`；`type=0` 直接 DB 扣库存，`type=1` 拒绝；同一用户同一券可下多单 | 否（普通券不限购，每次新建订单） |
 | 6 | GET | `/api/v1/order/{orderId}` | 订单详情；DB 无单但台账有条目 → `PENDING`；DB 无单且台账也无条目（预扣已回滚）→ `40400` 且**允许重新下单**（前端别死轮询）；落库后返回 DB 记录 | 是 |
 | 7 | GET | `/api/v1/order/page?status=` | 我的订单 | 是 |
 | 8 | POST | `/api/v1/order/{orderId}/pay` | 支付（mock 回调） | 是（状态 CAS） |
@@ -472,7 +468,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 - 仅 `tb_voucher.type=0` 可走此接口；秒杀券（`type=1`）返回 `40903`，请走 `/seckill/{id}`；
 - 事务内：`UPDATE tb_voucher SET stock=stock-1,sold=sold+1 WHERE id=? AND type=0 AND stock>0 AND NOW(3) BETWEEN begin_time AND end_time`，再插 `tb_voucher_order`；
-- 唯一键 `uk_active_user_voucher(user_id, voucher_id, active_key)` 保证同一用户同一券只有一张活动单；重复下单返回 **200 + 原 orderId + `duplicated=true`**，不扣库存；
+- 普通券**不限购**：同一用户对同一张普通券可以下多单，同一时刻也可以存在多张活动单；每次下单都新建订单并扣减库存，不存在“重复下单返回原单”的幂等分支；
 - 普通券不经过 Redis 预扣与下单 MQ，DB 库存即为权威；支付、取消、超时关单与秒杀单共用同一套状态机与 `TimeoutService`，超时回补 `tb_voucher.stock` 而非 Redis。
 
 **秒杀下单** `POST /api/v1/seckill/{voucherId}`
@@ -489,7 +485,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 语义：接口在 **Redis 预扣成功**后立即返回 `orderId`，此时订单尚未落库（`PENDING`），消息投递是同步尝试 + 兜底补发（§6.1）；前端轮询 `/order/{orderId}` 即可，落库通常 < 200ms。
 
-**重复提交必须幂等返回同一个 orderId，不能报"您已参与"**：第一次请求网络超时后客户端重试时，订单可能还在 PENDING。Lua 返回 `-2` 时应用层从 `seckill:order:{vid}`（Hash，`userId → orderId`）取回首单号，查 DB 状态后返回 200 + `duplicated=true` + **真实 status**（已落库取 DB，未落库为 PENDING）。取消（4）后重复请求返回 `CANCELLED`；此时 `seckill:order` 哈希已删除，同一用户可重新抢购并得到新 orderId。退款（6）同样释放资格。
+**重复提交必须幂等返回同一个 orderId，不能报"您已参与"**：第一次请求网络超时后客户端重试时，订单可能还在 PENDING。Lua 返回 `-2` 时应用层从 `seckill:order:{vid}`（Hash，`userId → orderId`）取回首单号，查 DB 状态后返回 200 + `duplicated=true` + **真实 status**（已落库取 DB，未落库为 PENDING）。取消（4）后重复请求返回原 orderId 与真实状态 `CANCELLED`（`duplicated=true`）；`seckill:order` 哈希保留该用户占位，不释放限购资格；退款（6）同样不影响永久限购。缓存占位丢失时由 `uk_seckill_buyer` 兜底：落库被唯一键忽略后回补本次预扣并把占位指回原订单号。
 
 **支付（演示）** `POST /api/v1/order/{orderId}/pay`
 
@@ -500,7 +496,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 **主动取消** `POST /api/v1/order/{orderId}/cancel`
 
 - 仅本人 `PENDING` 订单可取消；DB CAS `1 → 4`，写 `cancel_time`，回补 DB 库存和 Redis 库存/台账；
-- 取消同时删除 `seckill:order:{vid}` 中该用户的占位，释放“一人同时一单”资格，可重新抢购；
+- 取消只回补库存与清理在途台账，**不删除 `seckill:order:{vid}` 中该用户的占位**：秒杀券每人永久一单，取消/退款后再次请求仍返回原 orderId（`duplicated=true`），库存回补后仅其他用户可继续购买；
 - 重复取消幂等返回 200；已支付/已核销/退款中返回 `40903`；
 - 支付与取消并发时由 DB CAS 裁决，只有一方成功。
 
@@ -545,7 +541,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 40300 | 无权限 | 403 |
 | 40303 | 券不属于当前商户 | 403 |
 | 40400 | 资源不存在 | 404 |
-| 40901 | 活跃订单已存在（一人同时一单；正常重复提交走幂等 200，取消/退款后可重新抢） | 409 |
+| 40901 | 重复参与（保留码值；当前秒杀重复提交走 200 + 原单幂等，普通券允许重复下单，不再使用该码） | 409 |
 | 40902 | 库存不足 / 活动结束 | 409 |
 | 40903 | 状态不允许该操作 | 409 |
 | 40904 | 券已核销（终态，幂等返回） | 409 |
@@ -771,7 +767,7 @@ Redis 预扣通过、DB 库存已空，是库存漂移/超卖信号。**不重�
 
 ### 6.4 退款（本地消息表 + 幂等 + 回补）
 
-> **W2-K 演示口径**：当前只做已支付订单的同步退款，`2 → 6` 直接落库，回补库存并释放活跃订单资格，不写 `tb_refund_order`、不发 MQ；退款失败重试与 `2→5→6` 的完整流程按本节在 W4 补齐。
+> **W2-K 演示口径**：当前只做已支付订单的同步退款，`2 → 6` 直接落库并回补库存（不写 `tb_refund_order`、不发 MQ）；退款失败重试与 `2→5→6` 的完整流程按本节在 W4 补齐。
 
 ```
 ① 申请退款（单事务）
@@ -920,7 +916,7 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 
 | 原实现 | 新方案 | 理由 |
 |---|---|---|
-| `lock:order:{userId}` Redisson 锁下单 | **移除** | 一人同时一单由 `HGET seckill:order:{vid}` + `uk_active_user_voucher` 保证；锁只是把并发串行化，徒增 RT |
+| `lock:order:{userId}` Redisson 锁下单 | **移除** | 秒杀每人永久一单由 `HGET seckill:order:{vid}` + `uk_seckill_buyer` 保证；锁只是把并发串行化，徒增 RT |
 | Redisson 锁管理库存 | **移除** | 库存扣减在 Lua 内原子 |
 | 核销加锁 | **移除** | SETNX + 状态 CAS 已足够 |
 | 活动发布/库存初始化/对账互斥 | **保留** Redisson | 低频、跨实例、允许阻塞 |
@@ -1020,7 +1016,7 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 >
 > 换成 16G 或双机（客户端独立）时，P99 才具备可引用性——这条边界也写进报告。
 >
-> 账号数必须 ≥ 库存：只有 1,000 个账号却挂 2,000 库存，一人同时一单下满打满算只能成交 1,000 单，其余流量全打在重复校验上——那种 QPS 数字不是吞吐能力，是拒绝能力。
+> 账号数必须 ≥ 库存：只有 1,000 个账号却挂 2,000 库存，秒杀每人永久一单下满打满算只能成交 1,000 单，其余流量全打在重复校验上——那种 QPS 数字不是吞吐能力，是拒绝能力。
 
 > Docker 环境用命名卷 `flashledger-broker-store` 挂 `/home/rocketmq/store`，`docker compose down` 不丢 broker 数据；`down -v` 才清。
 

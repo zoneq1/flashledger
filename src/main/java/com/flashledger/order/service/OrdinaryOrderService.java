@@ -1,6 +1,5 @@
 package com.flashledger.order.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.flashledger.common.BizException;
 import com.flashledger.common.ResultCode;
 import com.flashledger.infra.mq.TimeoutProducer;
@@ -14,7 +13,6 @@ import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.VoucherMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -50,43 +48,29 @@ public class OrdinaryOrderService {
     }
 
     /**
-     * 普通券下单；同一用户/券已有活跃订单时幂等返回原单。
+     * 普通券下单：不做同用户限购，每次下单都新建订单并扣减库存。
      */
     public OrderCreateVO create(Long voucherId) {
         Long userId = AuthContext.getUserId();
         purchaseGuard.requirePurchaser(userId);
         Voucher voucher = requireOrdinaryVoucher(voucherId);
 
-        VoucherOrder existing = findActive(userId, voucherId);
-        if (existing != null) {
-            return new OrderCreateVO(String.valueOf(existing.getId()), "PENDING", true);
-        }
-
         LocalDateTime now = LocalDateTime.now();
-        VoucherOrder created;
-        try {
-            created = transactionTemplate.execute(status -> {
-                int rows = voucherMapper.decreaseStock(voucherId, now);
-                if (rows == 0) {
-                    throw new BizException(ResultCode.STOCK_EXHAUSTED);
-                }
-                VoucherOrder order = new VoucherOrder();
-                order.setId(idWorker.nextId());
-                order.setUserId(userId);
-                order.setVoucherId(voucherId);
-                order.setAmount(voucher.getPayValue());
-                order.setStatus(1);
-                order.setCreateTime(now);
-                orderMapper.insert(order);
-                return order;
-            });
-        } catch (DuplicateKeyException e) {
-            VoucherOrder raced = findActive(userId, voucherId);
-            if (raced != null) {
-                return new OrderCreateVO(String.valueOf(raced.getId()), "PENDING", true);
+        VoucherOrder created = transactionTemplate.execute(status -> {
+            int rows = voucherMapper.decreaseStock(voucherId, now);
+            if (rows == 0) {
+                throw new BizException(ResultCode.STOCK_EXHAUSTED);
             }
-            throw e;
-        }
+            VoucherOrder order = new VoucherOrder();
+            order.setId(idWorker.nextId());
+            order.setUserId(userId);
+            order.setVoucherId(voucherId);
+            order.setAmount(voucher.getPayValue());
+            order.setStatus(1);
+            order.setCreateTime(now);
+            orderMapper.insert(order);
+            return order;
+        });
 
         if (created == null) {
             throw new BizException(ResultCode.SYSTEM_ERROR, "普通券下单失败");
@@ -116,13 +100,5 @@ public class OrdinaryOrderService {
             throw new BizException(ResultCode.STOCK_EXHAUSTED, "普通券不在可用时间内");
         }
         return voucher;
-    }
-
-    private VoucherOrder findActive(Long userId, Long voucherId) {
-        return orderMapper.selectOne(new LambdaQueryWrapper<VoucherOrder>()
-                .eq(VoucherOrder::getUserId, userId)
-                .eq(VoucherOrder::getVoucherId, voucherId)
-                .in(VoucherOrder::getStatus, 1, 2, 3, 5)
-                .last("LIMIT 1"));
     }
 }

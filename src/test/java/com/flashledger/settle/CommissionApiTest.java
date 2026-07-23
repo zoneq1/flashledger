@@ -189,7 +189,7 @@ class CommissionApiTest {
 
     private void insertOrder(Long orderId, String amount, int status,
                              LocalDate useDate, LocalDate refundDate) {
-        // 每条订单使用独立 user_id，避免命中活跃订单唯一键 uk_active_user_voucher
+        // 每条订单使用独立 user_id，避免命中秒杀永久限购键 buyer_key
         jdbc.update("INSERT INTO tb_voucher_order "
                         + "(id, user_id, voucher_id, amount, status, create_time, use_time, refund_time) "
                         + "VALUES (?, ?, 1, ?, ?, NOW(3), ?, ?)",

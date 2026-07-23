@@ -17,6 +17,10 @@ public class VoucherOrder {
     private Long id;
     private Long userId;
     private Long voucherId;
+    /**
+     * 秒杀订单永久限购键（userId:voucherId）；普通券为 null。
+     */
+    private String buyerKey;
     private BigDecimal amount;
     private Integer status;
     private LocalDateTime createTime;
@@ -47,6 +51,14 @@ public class VoucherOrder {
 
     public void setVoucherId(Long voucherId) {
         this.voucherId = voucherId;
+    }
+
+    public String getBuyerKey() {
+        return buyerKey;
+    }
+
+    public void setBuyerKey(String buyerKey) {
+        this.buyerKey = buyerKey;
     }
 
     public BigDecimal getAmount() {

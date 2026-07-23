@@ -22,12 +22,20 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
 
     @Insert("<script>"
             + "INSERT IGNORE INTO tb_voucher_order "
-            + "(id, user_id, voucher_id, amount, status, create_time) VALUES "
+            + "(id, user_id, voucher_id, buyer_key, amount, status, create_time) VALUES "
             + "<foreach collection='list' item='item' separator=','>"
-            + "(#{item.id}, #{item.userId}, #{item.voucherId}, #{item.amount}, #{item.status}, #{item.createTime})"
+            + "(#{item.id}, #{item.userId}, #{item.voucherId}, #{item.buyerKey}, "
+            + "#{item.amount}, #{item.status}, #{item.createTime})"
             + "</foreach>"
             + "</script>")
     int insertIgnoreBatch(@Param("list") List<VoucherOrder> list);
+
+    /**
+     * 按秒杀永久限购键查询已有订单，用于 Redis 占位丢失时的兜底补偿。
+     */
+    @Select("SELECT id, user_id, voucher_id, buyer_key, amount, status, create_time "
+            + "FROM tb_voucher_order WHERE buyer_key = #{buyerKey}")
+    VoucherOrder selectByBuyerKey(@Param("buyerKey") String buyerKey);
 
     /**
      * 仅把未支付订单改为已取消；已支付/已核销/退款中不命中。
@@ -57,7 +65,7 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
 
     /**
      * 退款成功：仅把退款中的订单改为已退款。
-     * 状态 6 后 active_key 生成列为 NULL，唯一索引自动释放，允许重新下单。
+     * 秒杀订单的 buyer_key 永久保留，退款后仍不能再次购买同一张秒杀券。
      */
     @Update("UPDATE tb_voucher_order SET status = 6, refund_time = #{refundTime} "
             + "WHERE id = #{orderId} AND status = 5")

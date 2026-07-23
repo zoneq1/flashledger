@@ -239,7 +239,7 @@ class VerifyServiceTest {
     }
 
     private void insertOrder(Long orderId, int status, String verifyCode) {
-        // 每条订单使用独立的 user_id，避免命中活跃订单唯一键 uk_active_user_voucher
+        // 每条订单使用独立的 user_id，避免命中秒杀永久限购键 buyer_key
         jdbc.update("INSERT INTO tb_voucher_order "
                         + "(id, user_id, voucher_id, amount, status, verify_code, create_time) "
                         + "VALUES (?, ?, 1, ?, ?, ?, ?)",

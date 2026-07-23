@@ -206,10 +206,11 @@ class OrderActionTest {
         ResponseEntity<JsonNode> again = postJson(alice.token(), "/api/v1/order",
                 Map.of("voucherId", 5));
         assertEquals(HttpStatus.OK, again.getStatusCode());
-        assertEquals(orderId, again.getBody().path("data").path("orderId").asText());
-        assertTrue(again.getBody().path("data").path("duplicated").asBoolean());
-        assertEquals(99, ordinaryStock(5));
-        assertEquals(13, ordinarySold(5));
+        String secondOrderId = again.getBody().path("data").path("orderId").asText();
+        assertNotEquals(orderId, secondOrderId);
+        assertFalse(again.getBody().path("data").path("duplicated").asBoolean());
+        assertEquals(98, ordinaryStock(5));
+        assertEquals(14, ordinarySold(5));
 
         ResponseEntity<JsonNode> detail = rest.exchange(
                 "/api/v1/order/" + orderId, HttpMethod.GET,
@@ -219,8 +220,8 @@ class OrderActionTest {
         ResponseEntity<JsonNode> canceled = post(alice.token(), "/api/v1/order/" + orderId + "/cancel");
         assertEquals(HttpStatus.OK, canceled.getStatusCode());
         assertEquals("CANCELLED", canceled.getBody().path("data").path("status").asText());
-        assertEquals(100, ordinaryStock(5));
-        assertEquals(12, ordinarySold(5));
+        assertEquals(99, ordinaryStock(5));
+        assertEquals(13, ordinarySold(5));
 
         // 秒杀券不能走普通下单
         ResponseEntity<JsonNode> wrongType = postJson(alice.token(), "/api/v1/order",
@@ -248,7 +249,7 @@ class OrderActionTest {
     }
 
     @Test
-    void refundPaidSeckillOrderAndAllowReorder() throws Exception {
+    void refundPaidSeckillOrderKeepsPermanentLimit() throws Exception {
         Login alice = login("13900000041");
         Login bob = login("13900000042");
         insertOrder(9003L, alice.userId(), new BigDecimal("128.00"));
@@ -283,8 +284,8 @@ class OrderActionTest {
         assertEquals(6, orderStatus(9003L));
         assertNotNull(jdbc.queryForObject(
                 "SELECT refund_time FROM tb_voucher_order WHERE id = 9003", LocalDateTime.class));
-        assertNull(jdbc.queryForObject(
-                "SELECT active_key FROM tb_voucher_order WHERE id = 9003", String.class));
+        assertEquals(alice.userId() + ":1", jdbc.queryForObject(
+                "SELECT buyer_key FROM tb_voucher_order WHERE id = 9003", String.class));
         assertEquals(37, stock());
         assertEquals(163, sold());
         assertEquals(1, refundStatus(refundId));
@@ -292,7 +293,7 @@ class OrderActionTest {
         assertNotNull(jdbc.queryForObject(
                 "SELECT finish_time FROM tb_refund_order WHERE id = ?", LocalDateTime.class,
                 Long.valueOf(refundId)));
-        assertFalse(redis.opsForHash().hasKey("seckill:order:1", String.valueOf(alice.userId())));
+        assertEquals("9003", redis.opsForHash().get("seckill:order:1", String.valueOf(alice.userId())));
 
         // 重复消费不回补第二次；重复申请返回 REFUNDED
         refundExecuteService.execute(refundMessageFromOutbox(refundId));
@@ -310,8 +311,9 @@ class OrderActionTest {
         ResponseEntity<JsonNode> reorder = post(alice.token(), "/api/v1/seckill/1");
         assertEquals(HttpStatus.OK, reorder.getStatusCode());
         assertEquals(0, reorder.getBody().path("code").asInt());
-        assertNotEquals("9003", reorder.getBody().path("data").path("orderId").asText());
-        assertEquals(36, stock());
+        assertEquals("9003", reorder.getBody().path("data").path("orderId").asText());
+        assertTrue(reorder.getBody().path("data").path("duplicated").asBoolean());
+        assertEquals(37, stock());
     }
 
     @Test
@@ -424,9 +426,9 @@ class OrderActionTest {
 
     private void insertOrder(Long orderId, Long userId, BigDecimal amount) {
         jdbc.update("INSERT INTO tb_voucher_order "
-                        + "(id, user_id, voucher_id, amount, status, create_time) "
-                        + "VALUES (?, ?, 1, ?, 1, ?)",
-                orderId, userId, amount, LocalDateTime.now());
+                        + "(id, user_id, voucher_id, buyer_key, amount, status, create_time) "
+                        + "VALUES (?, ?, 1, ?, ?, 1, ?)",
+                orderId, userId, userId + ":1", amount, LocalDateTime.now());
     }
 
     private int orderStatus(Long orderId) {

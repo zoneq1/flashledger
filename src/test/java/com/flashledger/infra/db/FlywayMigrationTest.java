@@ -68,14 +68,16 @@ class FlywayMigrationTest {
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
         // V1..V9 商户日结单 + V10 商户角色与店铺绑定 + V11 商户启停与一店一商户 + V12 平台抽佣
-        assertThat(migrations).isEqualTo(12);
+        // + V13 秒杀永久一人一单（buyer_key）
+        assertThat(migrations).isEqualTo(13);
     }
 
     @Test
     void hasRequiredColumns() {
         assertThat(columns("tb_voucher")).contains("begin_time", "end_time", "stock", "sold", "type");
         assertThat(columns("tb_voucher_order"))
-                .contains("amount", "verify_code", "request_id", "status", "cancel_time", "active_key");
+                .contains("amount", "verify_code", "request_id", "status", "cancel_time", "buyer_key")
+                .doesNotContain("active_key");
         assertThat(columns("tb_seckill_voucher")).contains("stock", "init_stock", "sold");
         assertThat(columns("tb_reconcile_snapshot")).contains(
                 "voucher_id", "stat_time", "init_stock", "db_sold", "redis_stock",
@@ -113,13 +115,13 @@ class FlywayMigrationTest {
         assertThat(indexes("tb_seckill_voucher")).contains("idx_end_time");
         assertThat(indexes("tb_voucher_order")).contains(
                 "uk_request_id",
-                "uk_active_user_voucher",
+                "uk_seckill_buyer",
                 "uk_verify_code",
                 "idx_status_create",
                 "idx_voucher_status",
                 "idx_use_time",
                 "idx_user_status_create");
-        assertThat(indexes("tb_voucher_order")).doesNotContain("uk_user_voucher");
+        assertThat(indexes("tb_voucher_order")).doesNotContain("uk_user_voucher", "uk_active_user_voucher");
         assertThat(indexes("tb_refund_order")).contains("uk_order", "idx_status_retry");
         assertThat(indexes("tb_local_message")).contains("uk_biz", "idx_poll");
         assertThat(indexes("tb_reconcile_snapshot")).contains("idx_voucher_time");

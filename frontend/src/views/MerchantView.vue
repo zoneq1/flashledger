@@ -20,6 +20,10 @@ function todayString() {
     return new Date(now.getTime() - offset * 60000).toISOString().slice(0, 10);
 }
 
+function percent(value) {
+    return `${(Number(value || 0) * 100).toFixed(2)}%`;
+}
+
 const shopId = computed(() => authState.user?.shopId ?? null);
 const shops = ref([]);
 const date = ref(todayString());
@@ -459,6 +463,11 @@ onMounted(async () => {
                     <span>当日退款<strong class="num">¥ {{ amount(daily.refundAmount) }}</strong></span>
                     <span>净额<strong class="num">¥ {{ amount(daily.netAmount) }}</strong></span>
                 </div>
+                <div class="daily-grid daily-grid-commission">
+                    <span>佣金率<strong class="num">{{ percent(daily.commissionRate) }}</strong></span>
+                    <span>平台服务费<strong class="num">¥ {{ amount(daily.platformFee) }}</strong></span>
+                    <span>商户应结<strong class="num">¥ {{ amount(daily.merchantAmount) }}</strong></span>
+                </div>
             </div>
         </section>
 
@@ -856,6 +865,11 @@ onMounted(async () => {
     color: var(--ink);
     font-size: 22px;
     font-weight: 600;
+}
+
+.daily-grid-commission {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 10px;
 }
 
 .flow-table {

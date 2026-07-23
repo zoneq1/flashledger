@@ -34,7 +34,7 @@ RocketMQ 5.x
 
 - 秒杀链路先在 Redis 用 Lua 原子预扣并记录在途占位，再发 RocketMQ 异步落单；重复下单由唯一索引与台账幂等挡掉。
 - 核销在一个本地事务内完成 `CAS 2→3 + 写 SETTLE 本地消息`；订单退款走 `2→5→6`，`REFUND` 消息经本地消息表可靠投递，`stock_backed` 保证库存只回补一次。
-- 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。
+- 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。平台按店铺佣金率（默认 5%）抽佣，日结单保存费率快照、平台服务费和商户应结；费率变更只影响后续草稿重算，不覆盖已确认日结。
 - 对账快照定时记录 Redis 与 DB 库存/订单差异，结果写入 `tb_reconcile_snapshot`。
 
 ## 目录
@@ -125,7 +125,7 @@ mvn spring-boot:run
 | POST | `/api/v1/order/{orderId}/cancel` | 取消未支付订单 |
 | POST | `/api/v1/order/{orderId}/refund` | 申请退款（2→5，异步完成 5→6） |
 | POST | `/api/v1/verify` | 管理员或绑定商户核销（`verifyCode` + `shopId`） |
-| GET | `/api/v1/settlement/daily` | 管理员或绑定商户查询日结（`shopId` + `date`） |
+| GET | `/api/v1/settlement/daily` | 管理员或绑定商户查询日结（`shopId` + `date`；含佣金率、平台服务费、商户应结） |
 | GET | `/api/v1/settlement/orders` | 管理员或绑定商户查询流水（`shopId`、`date`、`status`、`page`、`size`） |
 | POST | `/api/v1/settlement/{id}/confirm` | 管理员确认并锁定日结单 |
 | GET | `/api/v1/merchant/voucher/list` | 商户本店券列表 |
@@ -139,6 +139,7 @@ mvn spring-boot:run
 | POST | `/api/v1/admin/merchant/{id}/status` | 管理员启用/停用商户 |
 | PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑任意下架或过期券的展示信息、金额与活动时间 |
 | GET | `/api/v1/admin/order/page` | 管理员查询全平台订单（`shopId`、`date`、`status`、`page`、`size`，只读） |
+| PUT | `/api/v1/admin/shop/{id}/commission-rate` | 管理员设置店铺佣金率（`commissionRate`，0~1，最多 4 位小数） |
 
 登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异；管理员可查询全平台订单（只读）；管理员与商户账号均不能购买任何券（下单、秒杀、支付返回 40300），但可查看、取消、退款已有订单。秒杀券到达结束时间后由定时任务置为过期（每 60 秒，可用 `flashledger.voucher.expire.*` 配置）并自动从首页隐藏；商户或管理员可修改过期券的结束时间后重新上架。前端按角色展示导航：普通用户（首页、我的订单）、商户（首页、商户工作台、本店核销）、管理员（首页、订单管理、核销、后台）。
 
@@ -152,7 +153,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 149 个测试全部通过（含迁移校验、日结、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询等）。
+当前基线为 158 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询等）。
 
 ## 预检、一键验收与 CI
 

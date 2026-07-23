@@ -67,6 +67,10 @@ function money(value) {
     return `¥ ${Number(value || 0).toFixed(2)}`;
 }
 
+function percent(value) {
+    return `${(Number(value || 0) * 100).toFixed(2)}%`;
+}
+
 function statusLabel(status) {
     return Number(status) === 1 ? '已确认' : '草稿';
 }
@@ -261,7 +265,9 @@ async function loadMerchants() {
         const list = (await api.listMerchants()) || [];
         merchants.value = list.map((item) => ({
             ...item,
-            shopDraft: item.shopId ? String(item.shopId) : ''
+            shopDraft: item.shopId ? String(item.shopId) : '',
+            rateDraft: item.commissionRate === undefined || item.commissionRate === null
+                ? '' : String(item.commissionRate)
         }));
     } catch (err) {
         merchants.value = [];
@@ -352,6 +358,34 @@ async function toggleMerchantStatus(merchant) {
             merchantForbidden.value = true;
         } else {
             merchantError.value = err.message || '操作失败';
+        }
+    } finally {
+        merchantBusy.value = false;
+    }
+}
+
+async function saveCommissionRate(merchant) {
+    merchantError.value = '';
+    merchantForbidden.value = false;
+    if (!merchant.shopId) {
+        merchantError.value = '该商户未绑定店铺';
+        return;
+    }
+    const raw = String(merchant.rateDraft ?? '').trim();
+    if (!/^(0(\.\d{1,4})?|1(\.0{1,4})?)$/.test(raw)) {
+        merchantError.value = '佣金率需为 0~1 之间的数字，最多 4 位小数';
+        return;
+    }
+    merchantBusy.value = true;
+    try {
+        await api.updateShopCommissionRate(merchant.shopId, Number(raw));
+        notify('店铺佣金率已更新', 'success');
+        await loadMerchants();
+    } catch (err) {
+        if (err.code === 40300) {
+            merchantForbidden.value = true;
+        } else {
+            merchantError.value = err.message || '更新佣金率失败';
         }
     } finally {
         merchantBusy.value = false;
@@ -556,6 +590,11 @@ async function confirmDaily() {
                         <span>核销金额<br><strong class="num">{{ money(daily.usedAmount) }}</strong></span>
                         <span>当日退款<br><strong class="num">{{ money(daily.refundAmount) }}</strong></span>
                         <span>净额<br><strong class="num">{{ money(daily.netAmount) }}</strong></span>
+                    </div>
+                    <div class="preview-row settle-row settle-row-commission">
+                        <span>佣金率<br><strong class="num">{{ percent(daily.commissionRate) }}</strong></span>
+                        <span>平台服务费<br><strong class="num">{{ money(daily.platformFee) }}</strong></span>
+                        <span>商户应结<br><strong class="num">{{ money(daily.merchantAmount) }}</strong></span>
                     </div>
                 </div>
 
@@ -821,6 +860,7 @@ async function confirmDaily() {
                     <div class="merchant-row merchant-head">
                         <span>商户 / 手机号</span>
                         <span>绑定店铺</span>
+                        <span>佣金率</span>
                         <span>状态</span>
                         <span>操作</span>
                     </div>
@@ -838,6 +878,10 @@ async function confirmDaily() {
                                     <option v-for="shop in shops" :key="shop.id" :value="String(shop.id)">{{ shop.name }}</option>
                                 </select>
                             </span>
+                            <span class="merchant-rate">
+                                <input v-model="merchant.rateDraft" type="text" inputmode="decimal" placeholder="0.0500" :disabled="merchantBusy">
+                                <button class="btn btn-quiet btn-small" type="button" :disabled="merchantBusy" @click="saveCommissionRate(merchant)">保存</button>
+                            </span>
                             <span>
                                 <span class="stamp" :class="Number(merchant.status) === 1 ? 'stamp-used' : 'stamp-pending'">
                                     {{ merchantStatusLabel(merchant.status) }}
@@ -854,7 +898,7 @@ async function confirmDaily() {
                 </div>
 
                 <div class="module-foot">
-                    <code>POST /api/v1/admin/merchant · /{id}/shop · /{id}/status</code>
+                    <code>POST /api/v1/admin/merchant · /{id}/shop · /{id}/status · PUT /api/v1/admin/shop/{id}/commission-rate</code>
                     <button class="text-link" type="button" :disabled="merchantLoading" @click="loadMerchants">
                         {{ merchantLoading ? '刷新中…' : '刷新列表' }}
                     </button>
@@ -1115,7 +1159,7 @@ async function confirmDaily() {
 
 .merchant-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) 56px auto;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, 1fr) 56px auto;
     gap: 8px;
     align-items: center;
     padding: 8px 0;
@@ -1152,6 +1196,21 @@ async function confirmDaily() {
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+.merchant-rate {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.merchant-rate input {
+    width: 72px;
+    height: 30px;
+    padding: 0 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
 }
 
 .reconcile-form {
@@ -1233,6 +1292,11 @@ async function confirmDaily() {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     color: var(--ink-3);
     line-height: 1.5;
+}
+
+.settle-row-commission {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 6px;
 }
 
 .settle-row strong {

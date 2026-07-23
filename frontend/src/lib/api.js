@@ -257,6 +257,13 @@ export const api = {
         });
     },
 
+    updateShopCommissionRate(shopId, commissionRate) {
+        return request(`/admin/shop/${encodeURIComponent(shopId)}/commission-rate`, {
+            method: 'PUT',
+            body: { commissionRate }
+        });
+    },
+
     listAdminOrders({ page = 1, size = 10, shopId, status, date } = {}) {
         const params = new URLSearchParams({
             page: String(page),

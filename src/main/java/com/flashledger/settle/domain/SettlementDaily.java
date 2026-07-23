@@ -22,6 +22,9 @@ public class SettlementDaily {
     private BigDecimal usedAmount;
     private BigDecimal refundAmount;
     private BigDecimal netAmount;
+    private BigDecimal commissionRate;
+    private BigDecimal platformFee;
+    private BigDecimal merchantAmount;
     private Integer status;
     private LocalDateTime createTime;
 
@@ -79,6 +82,30 @@ public class SettlementDaily {
 
     public void setNetAmount(BigDecimal netAmount) {
         this.netAmount = netAmount;
+    }
+
+    public BigDecimal getCommissionRate() {
+        return commissionRate;
+    }
+
+    public void setCommissionRate(BigDecimal commissionRate) {
+        this.commissionRate = commissionRate;
+    }
+
+    public BigDecimal getPlatformFee() {
+        return platformFee;
+    }
+
+    public void setPlatformFee(BigDecimal platformFee) {
+        this.platformFee = platformFee;
+    }
+
+    public BigDecimal getMerchantAmount() {
+        return merchantAmount;
+    }
+
+    public void setMerchantAmount(BigDecimal merchantAmount) {
+        this.merchantAmount = merchantAmount;
     }
 
     public Integer getStatus() {

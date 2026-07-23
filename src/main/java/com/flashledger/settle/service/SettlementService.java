@@ -11,6 +11,8 @@ import com.flashledger.settle.dto.OrderFlowPageVO;
 import com.flashledger.settle.dto.OrderFlowVO;
 import com.flashledger.settle.dto.SettlementDailyVO;
 import com.flashledger.settle.mapper.SettlementDailyMapper;
+import com.flashledger.shop.domain.Shop;
+import com.flashledger.shop.mapper.ShopMapper;
 import com.flashledger.user.domain.User;
 import com.flashledger.user.mapper.UserMapper;
 import org.slf4j.Logger;
@@ -18,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -36,17 +39,21 @@ public class SettlementService {
     private static final int MERCHANT_ROLE = 2;
     private static final DateTimeFormatter FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final BigDecimal DEFAULT_COMMISSION_RATE = new BigDecimal("0.0500");
 
     private final SettlementDailyMapper settlementDailyMapper;
     private final VoucherOrderMapper voucherOrderMapper;
     private final UserMapper userMapper;
+    private final ShopMapper shopMapper;
 
     public SettlementService(SettlementDailyMapper settlementDailyMapper,
                              VoucherOrderMapper voucherOrderMapper,
-                             UserMapper userMapper) {
+                             UserMapper userMapper,
+                             ShopMapper shopMapper) {
         this.settlementDailyMapper = settlementDailyMapper;
         this.voucherOrderMapper = voucherOrderMapper;
         this.userMapper = userMapper;
+        this.shopMapper = shopMapper;
     }
 
     /**
@@ -139,19 +146,25 @@ public class SettlementService {
         if (!same) {
             if (confirmed) {
                 log.error("已确认日结单与同口径重算不一致，禁止再次确认并告警 id={} shopId={} statDate={} "
-                                + "db=[count={}, used={}, refund={}, net={}] fresh=[count={}, used={}, refund={}, net={}]",
+                                + "db=[count={}, used={}, refund={}, net={}, rate={}, fee={}, merchant={}] "
+                                + "fresh=[count={}, used={}, refund={}, net={}, rate={}, fee={}, merchant={}]",
                         id, daily.getShopId(), daily.getStatDate(),
                         daily.getOrderCount(), daily.getUsedAmount(), daily.getRefundAmount(), daily.getNetAmount(),
-                        fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount());
+                        daily.getCommissionRate(), daily.getPlatformFee(), daily.getMerchantAmount(),
+                        fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount(),
+                        fresh.getCommissionRate(), fresh.getPlatformFee(), fresh.getMerchantAmount());
                 throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "已确认日结单与重算值不一致，禁止确认");
             }
             // 草稿口径已过期：用重算值刷新草稿，等待下一次确认
             settlementDailyMapper.upsertDraft(fresh);
             log.error("日结单草稿与同口径重算不一致，已刷新草稿并告警 id={} shopId={} statDate={} "
-                            + "db=[count={}, used={}, refund={}, net={}] fresh=[count={}, used={}, refund={}, net={}]",
+                            + "db=[count={}, used={}, refund={}, net={}, rate={}, fee={}, merchant={}] "
+                            + "fresh=[count={}, used={}, refund={}, net={}, rate={}, fee={}, merchant={}]",
                     id, daily.getShopId(), daily.getStatDate(),
                     daily.getOrderCount(), daily.getUsedAmount(), daily.getRefundAmount(), daily.getNetAmount(),
-                    fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount());
+                    daily.getCommissionRate(), daily.getPlatformFee(), daily.getMerchantAmount(),
+                    fresh.getOrderCount(), fresh.getUsedAmount(), fresh.getRefundAmount(), fresh.getNetAmount(),
+                    fresh.getCommissionRate(), fresh.getPlatformFee(), fresh.getMerchantAmount());
             throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单与重算值不一致，已刷新草稿，请重新确认");
         }
 
@@ -173,25 +186,40 @@ public class SettlementService {
 
     private SettlementDaily computeDaily(Long shopId, LocalDate date,
                                          LocalDateTime start, LocalDateTime end) {
+        Shop shop = shopMapper.selectById(shopId);
+        if (shop == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "店铺不存在");
+        }
         int count = settlementDailyMapper.countUsed(shopId, start, end);
         BigDecimal used = nullToZero(settlementDailyMapper.sumUsedAmount(shopId, start, end));
         BigDecimal refund = nullToZero(settlementDailyMapper.sumRefundAmount(shopId, start, end));
+        BigDecimal net = used.subtract(refund);
+        BigDecimal rate = shop.getCommissionRate() == null
+                ? DEFAULT_COMMISSION_RATE : shop.getCommissionRate();
+        BigDecimal platformFee = net.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal merchantAmount = net.subtract(platformFee).setScale(2, RoundingMode.HALF_UP);
         SettlementDaily daily = new SettlementDaily();
         daily.setShopId(shopId);
         daily.setStatDate(date);
         daily.setOrderCount(count);
         daily.setUsedAmount(used);
         daily.setRefundAmount(refund);
-        daily.setNetAmount(used.subtract(refund));
+        daily.setNetAmount(net);
+        daily.setCommissionRate(rate);
+        daily.setPlatformFee(platformFee);
+        daily.setMerchantAmount(merchantAmount);
         daily.setStatus(0);
         return daily;
     }
 
     private boolean sameAmounts(SettlementDaily left, SettlementDaily right) {
         return left.getOrderCount().equals(right.getOrderCount())
-                && left.getUsedAmount().compareTo(right.getUsedAmount()) == 0
-                && left.getRefundAmount().compareTo(right.getRefundAmount()) == 0
-                && left.getNetAmount().compareTo(right.getNetAmount()) == 0;
+                && nullToZero(left.getUsedAmount()).compareTo(nullToZero(right.getUsedAmount())) == 0
+                && nullToZero(left.getRefundAmount()).compareTo(nullToZero(right.getRefundAmount())) == 0
+                && nullToZero(left.getNetAmount()).compareTo(nullToZero(right.getNetAmount())) == 0
+                && nullToZero(left.getCommissionRate()).compareTo(nullToZero(right.getCommissionRate())) == 0
+                && nullToZero(left.getPlatformFee()).compareTo(nullToZero(right.getPlatformFee())) == 0
+                && nullToZero(left.getMerchantAmount()).compareTo(nullToZero(right.getMerchantAmount())) == 0;
     }
 
     private BigDecimal nullToZero(BigDecimal value) {

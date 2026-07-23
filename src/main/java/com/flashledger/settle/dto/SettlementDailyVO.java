@@ -16,6 +16,9 @@ public record SettlementDailyVO(
         BigDecimal usedAmount,
         BigDecimal refundAmount,
         BigDecimal netAmount,
+        BigDecimal commissionRate,
+        BigDecimal platformFee,
+        BigDecimal merchantAmount,
         int status) {
 
     /**
@@ -30,6 +33,9 @@ public record SettlementDailyVO(
                 daily.getUsedAmount() == null ? BigDecimal.ZERO : daily.getUsedAmount(),
                 daily.getRefundAmount() == null ? BigDecimal.ZERO : daily.getRefundAmount(),
                 daily.getNetAmount() == null ? BigDecimal.ZERO : daily.getNetAmount(),
+                daily.getCommissionRate() == null ? BigDecimal.ZERO : daily.getCommissionRate(),
+                daily.getPlatformFee() == null ? BigDecimal.ZERO : daily.getPlatformFee(),
+                daily.getMerchantAmount() == null ? BigDecimal.ZERO : daily.getMerchantAmount(),
                 daily.getStatus() == null ? 0 : daily.getStatus());
     }
 }

@@ -23,6 +23,7 @@ public class Shop {
     private Double x;
     private Double y;
     private BigDecimal avgPrice;
+    private BigDecimal commissionRate;
     private Integer sold;
     private Integer comments;
     private Integer score;
@@ -100,6 +101,14 @@ public class Shop {
 
     public void setAvgPrice(BigDecimal avgPrice) {
         this.avgPrice = avgPrice;
+    }
+
+    public BigDecimal getCommissionRate() {
+        return commissionRate;
+    }
+
+    public void setCommissionRate(BigDecimal commissionRate) {
+        this.commissionRate = commissionRate;
     }
 
     public Integer getSold() {

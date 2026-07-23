@@ -158,6 +158,7 @@ public class AdminMerchantService {
                 user.getNickName(),
                 user.getShopId(),
                 shop == null ? "" : shop.getName(),
+                shop == null ? null : shop.getCommissionRate(),
                 user.getStatus());
     }
 }

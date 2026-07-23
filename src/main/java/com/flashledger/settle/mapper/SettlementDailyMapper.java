@@ -69,14 +69,18 @@ public interface SettlementDailyMapper extends BaseMapper<SettlementDaily> {
      * 按 (shop_id, stat_date) 幂等写入草稿；已确认行（status=1）不被覆盖。
      */
     @Insert("INSERT INTO tb_settlement_daily "
-            + "(shop_id, stat_date, order_count, used_amount, refund_amount, net_amount, status, create_time) "
+            + "(shop_id, stat_date, order_count, used_amount, refund_amount, net_amount, "
+            + "commission_rate, platform_fee, merchant_amount, status, create_time) "
             + "VALUES (#{shopId}, #{statDate}, #{orderCount}, #{usedAmount}, #{refundAmount}, "
-            + "#{netAmount}, 0, NOW(3)) "
+            + "#{netAmount}, #{commissionRate}, #{platformFee}, #{merchantAmount}, 0, NOW(3)) "
             + "ON DUPLICATE KEY UPDATE "
             + "order_count = IF(tb_settlement_daily.status = 0, VALUES(order_count), order_count), "
             + "used_amount = IF(tb_settlement_daily.status = 0, VALUES(used_amount), used_amount), "
             + "refund_amount = IF(tb_settlement_daily.status = 0, VALUES(refund_amount), refund_amount), "
-            + "net_amount = IF(tb_settlement_daily.status = 0, VALUES(net_amount), net_amount)")
+            + "net_amount = IF(tb_settlement_daily.status = 0, VALUES(net_amount), net_amount), "
+            + "commission_rate = IF(tb_settlement_daily.status = 0, VALUES(commission_rate), commission_rate), "
+            + "platform_fee = IF(tb_settlement_daily.status = 0, VALUES(platform_fee), platform_fee), "
+            + "merchant_amount = IF(tb_settlement_daily.status = 0, VALUES(merchant_amount), merchant_amount)")
     int upsertDraft(SettlementDaily daily);
 
     /**

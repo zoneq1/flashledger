@@ -58,7 +58,7 @@
 |---|---|
 | 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码 |
 | 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异；不能购买任何券（下单、秒杀、支付返回 40300） |
-| 运营 Admin | 管理全部商户与店铺；查看全平台订单（只读，按店铺/状态/下单日期筛选分页）；创建并上下架券、配置库存与限流、触发对账、查看差异；不能购买任何券（下单、秒杀、支付返回 40300） |
+| 运营 Admin | 管理全部商户与店铺、设置店铺佣金率；查看全平台订单（只读，按店铺/状态/下单日期筛选分页）；创建并上下架券、配置库存与限流、触发对账、查看差异；不能购买任何券（下单、秒杀、支付返回 40300） |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
 
 ### 2.2 用例清单
@@ -202,13 +202,13 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 
 | 表 | 交付 | 关键约束 / 变更点 |
 |---|---|---|
-| `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1）；V11 增 `status`（1 启用 / 0 停用，仅商户使用）与 `uk_shop_id`（一店仅绑定一个商户） |
+| `tb_user`、`tb_shop` | V1 | 基础表，按目标模型建表；`tb_user` 增 `role`（0 用户 / 1 管理员 / 2 商户，管理员手机号 `13900000000`）与 `shop_id`（商户绑定店铺，V10 增，商户手机号 `13700000000` 绑定店铺 1）；V11 增 `status`（1 启用 / 0 停用，仅商户使用）与 `uk_shop_id`（一店仅绑定一个商户）；`tb_shop` V12 增 `commission_rate`（平台佣金率 0~1，默认 0.05） |
 | `tb_voucher` | V1 | 加 `begin_time`、`end_time`（活动窗口，`DATETIME(3) NOT NULL`）与 `idx_shop_status(shop_id, status)`、`idx_end_time(end_time)`；V8 加 `stock`、`sold`（普通券 DB 库存）；`status` 1 上架 / 2 下架 / 3 过期，过期秒杀券由定时任务自动置 3 |
 | `tb_seckill_voucher` | V1 | 加 `init_stock`、`sold`（DB 侧已售计数） |
 | `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`active_key` + `uk_active_user_voucher`（仅活跃订单唯一）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
 | `tb_refund_order` | V1 | 退款单，`uk_order` 防重复退款 |
 | `tb_local_message` | V1 | 事务性 outbox，`uk_biz` 防重复入表 |
-| `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date` |
+| `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
 | `tb_reconcile_snapshot` | W2-G 卡 | 对账快照与差异，`idx_voucher_time` |
 
 DDL 约定（V1 起强制，后续 migration 同样遵守）：
@@ -224,7 +224,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）。迁移测试断言 `flyway_schema_history` 为 11 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）。迁移测试断言 `flyway_schema_history` 为 12 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -340,12 +340,17 @@ CREATE TABLE `tb_settlement_daily` (
   `used_amount`   decimal(10,2) NOT NULL DEFAULT 0 COMMENT '已核销金额（元）',
   `refund_amount` decimal(10,2) NOT NULL DEFAULT 0 COMMENT '当日退款金额（元）',
   `net_amount`    decimal(10,2) NOT NULL DEFAULT 0 COMMENT '应结算 = used - refund（元）',
+  `commission_rate` decimal(5,4) NOT NULL DEFAULT 0.0500 COMMENT '结算时店铺佣金率快照（0~1）',
+  `platform_fee`  decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT '平台服务费 = net × commission_rate，四舍五入到分，可为负',
+  `merchant_amount` decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT '商户应结 = net - platform_fee',
   `status`        tinyint NOT NULL DEFAULT 0 COMMENT '0草稿 1已确认',
   `create_time`   datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_shop_date` (`shop_id`, `stat_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='商户日结单';
 ```
+
+抽佣口径：`net = used - refund`；`platform_fee = ROUND(net × 店铺 commission_rate, 2)`（按分四舍五入，净额为负时费用也为负）；`merchant_amount = net - platform_fee`。`commission_rate` 为结算时快照：草稿单重算时按当前店铺费率刷新，已确认单锁定后不随费率变化，确认前校验发现不一致只告警并返回 40903。
 
 #### 4.3.7 `tb_reconcile_snapshot`
 
@@ -444,6 +449,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 28 | POST | `/api/v1/merchant/voucher/{id}/publish` | 商户上架/下架本店券（仅商户；body `{"action":"PUBLISH"\|"UNPUBLISH"}`） | 是 |
 | 29 | GET | `/api/v1/merchant/reconcile/diff?voucherId=` | 商户查看本店券最近一次对账快照差异（仅商户；只读，不能触发对账） | 是 |
 | 30 | PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑券展示信息与活动时间（仅 `status=2` 下架券可改） | 是（状态 CAS） |
+| 31 | PUT | `/api/v1/admin/shop/{id}/commission-rate` | 设置店铺平台佣金率（仅管理员；body `{commissionRate}`，0~1，最多 4 位小数；只影响后续草稿重算，不覆盖已确认日结） | 是（覆盖写） |
 | 31 | PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店券展示信息与活动时间（仅本店、仅 `status=2` 下架券可改） | 是（状态 CAS） |
 | 32 | GET | `/api/v1/admin/order/page?shopId=&date=&status=&page=&size=` | 管理员查询全平台订单（仅管理员；按店铺、下单日期自然日、状态筛选，分页 ≤100，只读） | 是 |
 
@@ -849,11 +855,11 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 |---|---|
 | 触发 | 每日 00:30 全量重算昨日；`SETTLE` 消息按消息 `useTime` 归属日重算当日草稿，**不作为结账依据** |
 | 数据源 | `tb_voucher_order` 明细（唯一事实源），不读任何聚合表/缓存 |
-| 口径 | `used_amount` = `use_time` 落在 D 日且 `status=3` 的 `tb_voucher_order.amount` 之和；`refund_amount` = 原订单**已核销过**且在 D 日 `refund_time` 的 `tb_voucher_order.amount` 之和；`net = used - refund` |
-| 幂等 | `uk_shop_date` + `INSERT ... ON DUPLICATE KEY UPDATE` 覆盖写，重算不累加；只覆盖草稿行，已确认行不被重算覆盖 |
-| 对账 | 日结单金额必须等于"同口径 SQL 重算值"；草稿不一致 → 刷新草稿 + 告警 + 拒绝确认（40903）；已确认行不一致 → 仅告警 + 拒绝再次确认，不覆盖已确认数据 |
+| 口径 | `used_amount` = `use_time` 落在 D 日且 `status=3` 的 `tb_voucher_order.amount` 之和；`refund_amount` = 原订单**已核销过**且在 D 日 `refund_time` 的 `tb_voucher_order.amount` 之和；`net = used - refund`；`platform_fee = ROUND(net × 店铺佣金率, 2)`；`merchant_amount = net - platform_fee` |
+| 幂等 | `uk_shop_date` + `INSERT ... ON DUPLICATE KEY UPDATE` 覆盖写，重算不累加；只覆盖草稿行，已确认行不被重算覆盖；重算同步刷新佣金率快照与两项金额 |
+| 对账 | 日结单金额与费率快照必须等于"同口径 SQL 重算值"；草稿不一致 → 刷新草稿 + 告警 + 拒绝确认（40903）；已确认行不一致 → 仅告警 + 拒绝再次确认，不覆盖已确认数据（包括费率快照） |
 | 确认 | `POST /api/v1/settlement/{id}/confirm`（仅管理员）：确认前同口径重算，一致则 CAS `status 0→1` 锁定，重复确认幂等返回 |
-| 边界 | **已支付未核销就退款（2→5→6）不计入 used，也不计入 refund**——钱没到商户手上，计进去会把结账单算成负数 |
+| 边界 | **已支付未核销就退款（2→5→6）不计入 used，也不计入 refund**——钱没到商户手上，计进去会把结账单算成负数；净额为负时平台服务费同样为负、商户应结可大于净额（公式不做截断）；佣金率范围 0~1 |
 | 状态 | 0 草稿（重算产出）→ 1 已确认（锁定，之后重算不再覆盖） |
 | 流水 | `GET /api/v1/settlement/orders`：直接读 `tb_voucher_order JOIN tb_voucher`，按 `v.shop_id` 过滤，可选日期按 `create_time` 落在自然日 `[start, end)`，可选 `status`，`create_time DESC, id DESC` 分页（size 默认 20、上限 100）；管理员或绑定该店的商户可读 |
 

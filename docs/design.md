@@ -56,7 +56,7 @@
 
 | 角色 | 能力 |
 |---|---|
-| 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码 |
+| 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码；秒杀券售罄时可候补排队 |
 | 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异；不能购买任何券（下单、秒杀、支付返回 40300） |
 | 运营 Admin | 管理全部商户与店铺、设置店铺佣金率；查看全平台订单（只读，按店铺/状态/下单日期筛选分页）；创建并上下架券、配置库存与限流、触发对账、查看差异；不能购买任何券（下单、秒杀、支付返回 40300） |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
@@ -210,6 +210,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | `tb_local_message` | V1 | 事务性 outbox，`uk_biz` 防重复入表 |
 | `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
 | `tb_reconcile_snapshot` | W2-G 卡 | 对账快照与差异，`idx_voucher_time` |
+| `tb_voucher_waitlist` | W6-G 卡 | 秒杀候补队列，`uk_voucher_user(voucher_id, user_id)` 防重复，`idx_status_create(status, create_time)` 供重建与扫描；`status` 0 候补中 / 1 已递补 / 2 已取消 / 3 已过期 |
 
 DDL 约定（V1 起强制，后续 migration 同样遵守）：
 
@@ -448,6 +449,9 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 31 | PUT | `/api/v1/admin/shop/{id}/commission-rate` | 设置店铺平台佣金率（仅管理员；body `{commissionRate}`，0~1，最多 4 位小数；只影响后续草稿重算，不覆盖已确认日结） | 是（覆盖写） |
 | 31 | PUT | `/api/v1/merchant/voucher/{id}` | 商户编辑本店券展示信息与活动时间（仅本店、仅 `status=2` 下架券可改） | 是（状态 CAS） |
 | 32 | GET | `/api/v1/admin/order/page?shopId=&date=&status=&page=&size=` | 管理员查询全平台订单（仅管理员；按店铺、下单日期自然日、状态筛选，分页 ≤100，只读） | 是 |
+| 33 | POST | `/api/v1/seckill/{voucherId}/waitlist` | 加入售罄候补（仅普通用户；仅进行中的秒杀券且 Redis 库存 ≤ 0；已购买过该券不可候补） | 是（`uk_voucher_user`） |
+| 34 | GET | `/api/v1/seckill/{voucherId}/waitlist` | 查询当前登录用户的候补状态与名次（`state`/`position`/`waitingCount`/`orderId`） | 是 |
+| 35 | DELETE | `/api/v1/seckill/{voucherId}/waitlist` | 退出候补（仅候补中可退出；已递补/已过期返回当前状态） | 是 |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
@@ -648,6 +652,13 @@ for (uid, orderId) in 条目:
 - 补发是**幂等安全**的：重复消息落库时被唯一索引/`INSERT IGNORE` 挡掉，消费端视为成功。
 - 不静默丢：3 次仍失败 → 告警一次 + 台账保留 → 对账补单（§6.5）兜底。
 - 失败分支一律**不重试业务**（重试只会放大热点），直接返回业务错误。
+
+#### 6.1.1 售罄候补队列（W6-G）
+
+- **入队**（`POST /api/v1/seckill/{voucherId}/waitlist`）：仅普通用户（`role=0`）；券必须是进行中的秒杀券，且 Redis `seckill:stock:{vid}` 必须存在且 ≤ 0（库存 > 0 返回 40903「当前有库存，请直接抢购」）；已购买过该券（`buyer_key` 已存在）返回 40903。DB `tb_voucher_waitlist` 每个用户每券只有一行（`uk_voucher_user`），重复入队幂等返回名次；历史已取消/已过期的行可重新置为候补中并刷新 `create_time`。
+- **队列与名次**：Redis ZSet `seckill:wait:{vid}`，score = 入队时间（`create_time` 的 epoch 毫秒），member = `userId`；`GET` 返回 `state`（`NONE/WAITING/CONVERTED/CANCELLED/EXPIRED`）、`position`（`rank+1`）、`waitingCount`、`orderId`；ZSet 缺失或与 DB 不一致时按 DB 候补中记录按 `create_time` 重建（上限 10000 条）。`DELETE` 在分布式锁 `lock:waitlist:{vid}` 下把 DB 状态置 2 并 `ZREM`。
+- **递补触发**：超时取消回补 Redis 库存后、退款回补 Redis 库存（且活动未结束）后，以及 `WaitlistPromoteJob` 定时扫描（默认每 5s）发现存在候补记录的活动券时，都会尝试递补。递补在 `lock:waitlist:{vid}` 下进行：先校验券为进行中的上架秒杀券，过期/下架则把该队列全部置 3 并删除 ZSet；随后在库存 > 0 时按 ZSet 顺序 `popMin` 最早的用户，复用 `SeckillService` 的 Lua 预扣、永久限购校验与 MQ 下单链路，成功后 DB 状态置 1 并记录 `order_id`；若库存不足则按原始 score 放回并结束本轮；用户已购或其他业务失败则置为已过期。MQ 发送失败不影响预扣一致性，仍由 `PendRetryJob` 补发。
+- **事务边界**：候补队列的权威状态在 MySQL；Redis 只做公平排序与快速读取，丢了可以从 DB 重建。递补生成的秒杀订单与普通秒杀订单共用同一消费与落库链路，不新增第二套下单路径。
 
 ### 6.2 消费模型（重试 / 死信 / 顺序 / 批量）
 
@@ -878,6 +889,8 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 | `cache:voucher:{id}` | String | 30min±10% | 券详情 |
 | `bloom:voucher` | Bitmap | — | 券存在性 |
 | `lock:reconcile:{vid}` | String | 120s | 对账互斥 |
+| `seckill:wait:{vid}` | ZSet | —（可由 DB 重建） | 售罄候补队列：score=入队时间，member=`userId` |
+| `lock:waitlist:{vid}` | String | 30s | 候补入队/退队/递补互斥 |
 
 | Topic | 用途 | 消费组 | 消费模式 | 队列数 |
 |---|---|---|---|---|

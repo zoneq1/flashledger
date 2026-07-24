@@ -5,6 +5,7 @@ import com.flashledger.order.mapper.VoucherOrderMapper;
 import com.flashledger.refund.domain.RefundOrder;
 import com.flashledger.refund.dto.RefundMessage;
 import com.flashledger.refund.mapper.RefundOrderMapper;
+import com.flashledger.seckill.service.WaitlistService;
 import com.flashledger.voucher.domain.SeckillVoucher;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
@@ -52,6 +53,7 @@ public class RefundExecuteService {
     private final OutboxService outboxService;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
+    private final WaitlistService waitlistService;
 
     public RefundExecuteService(RefundOrderMapper refundOrderMapper,
                                 VoucherOrderMapper orderMapper,
@@ -60,7 +62,8 @@ public class RefundExecuteService {
                                 RefundGateway refundGateway,
                                 OutboxService outboxService,
                                 StringRedisTemplate redis,
-                                TransactionTemplate transactionTemplate) {
+                                TransactionTemplate transactionTemplate,
+                                WaitlistService waitlistService) {
         this.refundOrderMapper = refundOrderMapper;
         this.orderMapper = orderMapper;
         this.voucherMapper = voucherMapper;
@@ -69,6 +72,7 @@ public class RefundExecuteService {
         this.outboxService = outboxService;
         this.redis = redis;
         this.transactionTemplate = transactionTemplate;
+        this.waitlistService = waitlistService;
     }
 
     /**
@@ -130,6 +134,11 @@ public class RefundExecuteService {
             releaseSeckill(message);
         } else {
             writeStockBack(message);
+        }
+        try {
+            waitlistService.promote(message.voucherId());
+        } catch (Exception e) {
+            log.warn("退款后候补递补触发异常 voucherId={}", message.voucherId(), e);
         }
         log.info("退款完成 refundId={} orderId={} voucherId={}",
                 message.refundId(), message.orderId(), message.voucherId());

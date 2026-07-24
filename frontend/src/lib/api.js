@@ -279,5 +279,17 @@ export const api = {
             params.set('date', date);
         }
         return request(`/admin/order/page?${params.toString()}`);
+    },
+
+    joinWaitlist(voucherId) {
+        return request(`/seckill/${encodeURIComponent(voucherId)}/waitlist`, { method: 'POST' });
+    },
+
+    getWaitlist(voucherId) {
+        return request(`/seckill/${encodeURIComponent(voucherId)}/waitlist`);
+    },
+
+    leaveWaitlist(voucherId) {
+        return request(`/seckill/${encodeURIComponent(voucherId)}/waitlist`, { method: 'DELETE' });
     }
 };

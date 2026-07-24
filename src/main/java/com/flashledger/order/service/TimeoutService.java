@@ -2,6 +2,7 @@ package com.flashledger.order.service;
 
 import com.flashledger.order.domain.VoucherOrder;
 import com.flashledger.order.mapper.VoucherOrderMapper;
+import com.flashledger.seckill.service.WaitlistService;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import com.flashledger.voucher.mapper.VoucherMapper;
@@ -36,17 +37,20 @@ public class TimeoutService {
     private final VoucherMapper voucherMapper;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
+    private final WaitlistService waitlistService;
 
     public TimeoutService(VoucherOrderMapper orderMapper,
                           SeckillVoucherMapper seckillVoucherMapper,
                           VoucherMapper voucherMapper,
                           StringRedisTemplate redis,
-                          TransactionTemplate transactionTemplate) {
+                          TransactionTemplate transactionTemplate,
+                          WaitlistService waitlistService) {
         this.orderMapper = orderMapper;
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.voucherMapper = voucherMapper;
         this.redis = redis;
         this.transactionTemplate = transactionTemplate;
+        this.waitlistService = waitlistService;
     }
 
     /**
@@ -106,6 +110,11 @@ public class TimeoutService {
             } catch (Exception e) {
                 log.error("超时取消后 Redis 回补失败 orderId={} voucherId={}",
                         orderId, order.getVoucherId(), e);
+            }
+            try {
+                waitlistService.promote(order.getVoucherId());
+            } catch (Exception e) {
+                log.warn("超时取消后候补递补触发异常 voucherId={}", order.getVoucherId(), e);
             }
         }
 

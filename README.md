@@ -118,6 +118,9 @@ mvn spring-boot:run
 | GET | `/api/v1/voucher/list` | 券列表（`shopId`），仅返回上架且未过期的券 |
 | GET | `/api/v1/voucher/{id}` | 券详情 |
 | POST | `/api/v1/seckill/{voucherId}` | 秒杀（Redis 预扣 + MQ 异步落单，幂等） |
+| POST | `/api/v1/seckill/{voucherId}/waitlist` | 售罄候补入队（仅普通用户，仅限进行中且无库存的秒杀券） |
+| GET | `/api/v1/seckill/{voucherId}/waitlist` | 查询候补状态与名次 |
+| DELETE | `/api/v1/seckill/{voucherId}/waitlist` | 退出候补队列 |
 | POST | `/api/v1/order` | 普通券下单（同一用户同一券可下多单） |
 | GET | `/api/v1/order/page` | 我的订单分页 |
 | GET | `/api/v1/order/{orderId}` | 订单详情 |
@@ -153,7 +156,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 160 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购等）。
+当前基线为 165 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购、售罄候补队列等）。
 
 ## 预检、一键验收与 CI
 

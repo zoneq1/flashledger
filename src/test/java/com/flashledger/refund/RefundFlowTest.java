@@ -14,6 +14,7 @@ import com.flashledger.refund.mapper.RefundOrderMapper;
 import com.flashledger.refund.service.RefundExecuteService;
 import com.flashledger.refund.service.RefundGateway;
 import com.flashledger.refund.service.RefundService;
+import com.flashledger.seckill.service.WaitlistService;
 import com.flashledger.voucher.domain.SeckillVoucher;
 import com.flashledger.voucher.domain.Voucher;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
@@ -75,6 +76,8 @@ class RefundFlowTest {
     private RefundGateway refundGateway;
     @Mock
     private StringRedisTemplate redis;
+    @Mock
+    private WaitlistService waitlistService;
 
     private RefundService refundService;
     private RefundExecuteService executeService;
@@ -84,7 +87,8 @@ class RefundFlowTest {
         refundService = new RefundService(orderMapper, refundOrderMapper, idWorker,
                 outboxService, transactionTemplate);
         executeService = new RefundExecuteService(refundOrderMapper, orderMapper, voucherMapper,
-                seckillVoucherMapper, refundGateway, outboxService, redis, transactionTemplate);
+                seckillVoucherMapper, refundGateway, outboxService, redis, transactionTemplate,
+                waitlistService);
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);

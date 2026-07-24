@@ -99,6 +99,10 @@ flashledger:
       max-send-retry: 3
       # 退避基数：5s、10s、20s
       backoff-base-ms: 5000
+  waitlist:
+    # 候补递补定时兜底间隔与首次延迟
+    promote-interval-ms: 5000
+    promote-initial-delay-ms: 10000
   timeout:
     # 下单后延时多久投递取消消息
     delay-ms: 1800000

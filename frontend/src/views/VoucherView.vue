@@ -14,7 +14,10 @@ const loading = ref(true);
 const error = ref('');
 const busy = ref(false);
 const now = ref(Date.now());
+const waitlist = ref(null);
+const waitlistBusy = ref(false);
 let clock = null;
+let waitTimer = null;
 
 const isSeckill = computed(() => Number(voucher.value?.type) === 1);
 const role = computed(() => Number(authState.user?.role));
@@ -46,6 +49,18 @@ const buyLabel = computed(() => {
         return '商户账号不可购买';
     }
     if (soldOut.value) {
+        if (isSeckill.value && canPurchaseRole.value) {
+            if (waitState.value === 'WAITING') {
+                return '候补排队中';
+            }
+            if (waitState.value === 'CONVERTED') {
+                return '已候补成功';
+            }
+            if (waitState.value === 'EXPIRED') {
+                return '候补已失效';
+            }
+            return '已售罄，排队候补';
+        }
         return '已售罄';
     }
     if (!started.value) {
@@ -56,13 +71,30 @@ const buyLabel = computed(() => {
     }
     return isSeckill.value ? '立即秒杀' : '立即下单';
 });
-const canBuy = computed(() => canPurchaseRole.value && !busy.value && !soldOut.value && started.value && !ended.value);
+const waitState = computed(() => waitlist.value?.state || 'NONE');
+const canJoinWaitlist = computed(() => isSeckill.value && canPurchaseRole.value
+    && soldOut.value && started.value && !ended.value
+    && (waitState.value === 'NONE' || waitState.value === 'CANCELLED'));
+const showWaitPanel = computed(() => isSeckill.value && canPurchaseRole.value
+    && ['WAITING', 'CONVERTED', 'EXPIRED'].includes(waitState.value));
+const canBuy = computed(() => {
+    if (!canPurchaseRole.value || busy.value || waitlistBusy.value || !started.value || ended.value) {
+        return false;
+    }
+    if (!soldOut.value) {
+        return true;
+    }
+    return isSeckill.value && canJoinWaitlist.value;
+});
 
 async function load() {
     loading.value = true;
     error.value = '';
     try {
         voucher.value = await api.getVoucher(route.params.id);
+        if (isSeckill.value && canPurchaseRole.value) {
+            await loadWaitlist();
+        }
     } catch (err) {
         error.value = err.message || '票面加载失败';
     } finally {
@@ -70,8 +102,90 @@ async function load() {
     }
 }
 
+async function loadWaitlist() {
+    try {
+        waitlist.value = await api.getWaitlist(route.params.id);
+        if (waitState.value === 'WAITING') {
+            startWaitPolling();
+        }
+    } catch (err) {
+        waitlist.value = null;
+    }
+}
+
+function startWaitPolling() {
+    stopWaitPolling();
+    if (!voucher.value) {
+        return;
+    }
+    waitTimer = window.setInterval(async () => {
+        try {
+            const result = await api.getWaitlist(voucher.value.id);
+            waitlist.value = result;
+            if (result?.state === 'CONVERTED') {
+                stopWaitPolling();
+                notify('候补成功，订单已生成，请尽快支付', 'success');
+                if (result.orderId) {
+                    router.push({ path: '/orders', query: { focus: result.orderId } });
+                }
+            } else if (result?.state !== 'WAITING') {
+                stopWaitPolling();
+            }
+        } catch (err) {
+            // 轮询失败保持队列状态，下一次继续查询
+        }
+    }, 3000);
+}
+
+function stopWaitPolling() {
+    if (waitTimer) {
+        window.clearInterval(waitTimer);
+        waitTimer = null;
+    }
+}
+
+async function joinWaitlist() {
+    if (!canJoinWaitlist.value) {
+        return;
+    }
+    waitlistBusy.value = true;
+    try {
+        waitlist.value = await api.joinWaitlist(voucher.value.id);
+        if (waitState.value === 'CONVERTED' && waitlist.value?.orderId) {
+            notify('候补成功，订单已生成，请尽快支付', 'success');
+            router.push({ path: '/orders', query: { focus: waitlist.value.orderId } });
+            return;
+        }
+        notify('已加入候补队列，有订单释放时按先后自动递补', 'success');
+        if (waitState.value === 'WAITING') {
+            startWaitPolling();
+        }
+    } catch (err) {
+        notify(err.message || '加入候补失败', 'error');
+    } finally {
+        waitlistBusy.value = false;
+    }
+}
+
+async function leaveWaitlist() {
+    waitlistBusy.value = true;
+    try {
+        waitlist.value = await api.leaveWaitlist(voucher.value.id);
+        stopWaitPolling();
+        notify('已退出候补队列', 'success');
+    } catch (err) {
+        notify(err.message || '退出候补失败', 'error');
+    } finally {
+        waitlistBusy.value = false;
+    }
+}
+
 async function buy() {
     if (!canBuy.value) {
+        return;
+    }
+    if (soldOut.value) {
+        await joinWaitlist();
         return;
     }
     busy.value = true;
@@ -103,6 +217,7 @@ onUnmounted(() => {
     if (clock) {
         window.clearInterval(clock);
     }
+    stopWaitPolling();
 });
 </script>
 
@@ -219,12 +334,24 @@ onUnmounted(() => {
                 </dl>
 
                 <button class="btn btn-primary btn-block buy-btn" type="button" :disabled="!canBuy" @click="buy">
-                    {{ busy ? '处理中…' : buyLabel }}
+                    {{ busy || waitlistBusy ? '处理中…' : buyLabel }}
                 </button>
+
+                <div v-if="showWaitPanel && waitState === 'WAITING'" class="waitlist-panel">
+                    <p><strong>候补排队中</strong> 第 {{ waitlist.position }} 位 · 共 {{ waitlist.waitingCount }} 人等待</p>
+                    <button class="btn" type="button" :disabled="waitlistBusy" @click="leaveWaitlist">退出候补</button>
+                </div>
+                <div v-else-if="showWaitPanel && waitState === 'CONVERTED'" class="waitlist-panel">
+                    <p><strong>已候补成功</strong> 系统已为你生成订单，请尽快支付。</p>
+                    <button class="btn btn-primary" type="button" @click="router.push({ path: '/orders', query: { focus: waitlist.orderId } })">前往订单</button>
+                </div>
+                <div v-else-if="showWaitPanel && waitState === 'EXPIRED'" class="waitlist-panel">
+                    <p>候补已失效，活动已结束。</p>
+                </div>
 
                 <p v-if="isAdmin" class="buy-hint">管理员账号仅用于平台运营，不能购买任何券。</p>
                 <p v-else-if="isMerchant" class="buy-hint">商户账号仅用于管理本店券，不能购买任何券。</p>
-                <p v-else-if="soldOut" class="buy-hint">库存已归零，等活动补票或换一张。</p>
+                <p v-else-if="soldOut" class="buy-hint">{{ isSeckill && canPurchaseRole ? '库存已归零，可加入候补队列；有订单释放时按先后自动递补。' : '库存已归零，等活动补票或换一张。' }}</p>
                 <p v-else-if="!started" class="buy-hint">还没到开售时间，先收好这张票面。</p>
                 <p v-else-if="ended" class="buy-hint">本场已结束，看看其他在售票。</p>
                 <p v-else class="buy-hint">
@@ -506,6 +633,23 @@ onUnmounted(() => {
     margin-top: 10px;
     color: var(--ink-3);
     font-size: 11px;
+    line-height: 1.6;
+}
+
+.waitlist-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px dashed var(--line-strong);
+    background: rgba(220, 231, 223, 0.28);
+}
+
+.waitlist-panel p {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 12px;
     line-height: 1.6;
 }
 

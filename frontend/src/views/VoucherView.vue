@@ -200,6 +200,15 @@ async function buy() {
             router.push({ path: '/orders', query: { focus: order.orderId } });
         }
     } catch (err) {
+        if (isSeckill.value && err?.code === 40902) {
+            // 库存刚被抢空：重新拉取实时库存并切到候补态
+            try {
+                voucher.value = await api.getVoucher(voucher.value.id);
+                await loadWaitlist();
+            } catch (reloadErr) {
+                // 刷新失败保留当前票面，用户可再次操作
+            }
+        }
         notify(err.message || '下单失败', 'error');
     } finally {
         busy.value = false;

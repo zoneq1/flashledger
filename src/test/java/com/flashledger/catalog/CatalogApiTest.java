@@ -107,6 +107,30 @@ class CatalogApiTest {
     }
 
     @Test
+    void seckillDetailReadsLiveRedisStockOverStaleCache() {
+        String token = login();
+        JsonNode before = get("/api/v1/voucher/1", token);
+        int total = before.path("data").path("total").asInt();
+        assertTrue(redis.hasKey("cache:voucher:1"), "券详情应写入 Redis 缓存");
+
+        String stockKey = "seckill:stock:1";
+        String original = redis.opsForValue().get(stockKey);
+        try {
+            redis.opsForValue().set(stockKey, "0");
+            JsonNode soldOut = get("/api/v1/voucher/1", token);
+            assertEquals(0, soldOut.path("data").path("stock").asInt());
+            assertEquals(total, soldOut.path("data").path("sold").asInt());
+            assertTrue(redis.hasKey("cache:voucher:1"), "详情缓存仍然保留");
+        } finally {
+            if (original == null) {
+                redis.delete(stockKey);
+            } else {
+                redis.opsForValue().set(stockKey, original);
+            }
+        }
+    }
+
+    @Test
     void firstLoginCreatesUser() {
         String token = login("13900000001");
         JsonNode shops = get("/api/v1/shop/list", token);

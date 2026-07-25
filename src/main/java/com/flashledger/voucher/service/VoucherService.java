@@ -11,6 +11,9 @@ import com.flashledger.voucher.dto.VoucherDetailVO;
 import com.flashledger.voucher.dto.VoucherVO;
 import com.flashledger.voucher.mapper.SeckillVoucherMapper;
 import com.flashledger.voucher.mapper.VoucherMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -25,22 +28,29 @@ import java.util.stream.Collectors;
 @Service
 public class VoucherService {
 
+    private static final Logger log = LoggerFactory.getLogger(VoucherService.class);
+
+    private static final String SECKILL_STOCK_KEY_PREFIX = "seckill:stock:";
+
     private final VoucherMapper voucherMapper;
     private final SeckillVoucherMapper seckillVoucherMapper;
     private final ShopMapper shopMapper;
     private final VoucherBloom voucherBloom;
     private final VoucherCache voucherCache;
+    private final StringRedisTemplate redis;
 
     public VoucherService(VoucherMapper voucherMapper,
                           SeckillVoucherMapper seckillVoucherMapper,
                           ShopMapper shopMapper,
                           VoucherBloom voucherBloom,
-                          VoucherCache voucherCache) {
+                          VoucherCache voucherCache,
+                          StringRedisTemplate redis) {
         this.voucherMapper = voucherMapper;
         this.seckillVoucherMapper = seckillVoucherMapper;
         this.shopMapper = shopMapper;
         this.voucherBloom = voucherBloom;
         this.voucherCache = voucherCache;
+        this.redis = redis;
     }
 
     public List<VoucherVO> listByShop(Long shopId) {
@@ -76,7 +86,39 @@ public class VoucherService {
         if (detail == null) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
-        return detail;
+        if (!Integer.valueOf(1).equals(detail.type())) {
+            return detail;
+        }
+        // 秒杀券的券面信息可以走缓存，但库存与已售必须以 Redis 预扣键为准
+        try {
+            String value = redis.opsForValue().get(SECKILL_STOCK_KEY_PREFIX + id);
+            if (value == null) {
+                return detail;
+            }
+            int liveStock = Math.max(0, Integer.parseInt(value.trim()));
+            int total = detail.total() == null ? 0 : detail.total();
+            int liveSold = Math.max(0, total - liveStock);
+            return new VoucherDetailVO(
+                    detail.id(),
+                    detail.shopId(),
+                    detail.shopName(),
+                    detail.title(),
+                    detail.subtitle(),
+                    detail.price(),
+                    detail.originalPrice(),
+                    liveStock,
+                    detail.total(),
+                    liveSold,
+                    detail.beginTime(),
+                    detail.endTime(),
+                    detail.tag(),
+                    detail.cover(),
+                    detail.notice(),
+                    detail.type());
+        } catch (RuntimeException e) {
+            log.warn("读取秒杀实时库存失败，回落到详情缓存 voucherId={}", id, e);
+            return detail;
+        }
     }
 
     private VoucherDetailVO loadDetail(Long id) {

@@ -291,5 +291,47 @@ export const api = {
 
     leaveWaitlist(voucherId) {
         return request(`/seckill/${encodeURIComponent(voucherId)}/waitlist`, { method: 'DELETE' });
+    },
+
+    getWallet() {
+        return request('/merchant/wallet');
+    },
+
+    getWalletLedger(page = 1, size = 20) {
+        return request(`/merchant/wallet/ledger?page=${page}&size=${size}`);
+    },
+
+    withdraw(amount) {
+        return request('/merchant/withdrawal', { method: 'POST', body: { amount } });
+    },
+
+    getMerchantWithdrawals(status, page = 1, size = 20) {
+        const params = new URLSearchParams({ page: String(page), size: String(size) });
+        if (status !== undefined && status !== null && status !== '' && status !== 'ALL') {
+            params.set('status', String(status));
+        }
+        return request(`/merchant/withdrawal/page?${params.toString()}`);
+    },
+
+    getAdminWithdrawals(status, page = 1, size = 50, shopId) {
+        const params = new URLSearchParams({ page: String(page), size: String(size) });
+        if (status !== undefined && status !== null && status !== '' && status !== 'ALL') {
+            params.set('status', String(status));
+        }
+        if (shopId !== undefined && shopId !== null && shopId !== '') {
+            params.set('shopId', String(shopId));
+        }
+        return request(`/admin/withdrawal/page?${params.toString()}`);
+    },
+
+    approveWithdrawal(id) {
+        return request(`/admin/withdrawal/${encodeURIComponent(id)}/approve`, { method: 'POST' });
+    },
+
+    rejectWithdrawal(id, reason) {
+        return request(`/admin/withdrawal/${encodeURIComponent(id)}/reject`, {
+            method: 'POST',
+            body: { reason }
+        });
     }
 };

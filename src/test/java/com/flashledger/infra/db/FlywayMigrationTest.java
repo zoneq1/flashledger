@@ -63,14 +63,17 @@ class FlywayMigrationTest {
                 "tb_reconcile_snapshot",
                 "tb_settlement_daily",
                 "tb_voucher_waitlist",
+                "tb_merchant_wallet",
+                "tb_wallet_ledger",
+                "tb_withdrawal",
                 "flyway_schema_history");
-        assertThat(tables).hasSize(11);
+        assertThat(tables).hasSize(14);
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
         // V1..V9 商户日结单 + V10 商户角色与店铺绑定 + V11 商户启停与一店一商户 + V12 平台抽佣
-        // + V13 秒杀永久一人一单（buyer_key） + V14 秒杀候补队列
-        assertThat(migrations).isEqualTo(14);
+        // + V13 秒杀永久一人一单（buyer_key） + V14 秒杀候补队列 + V15 商户钱包与提现
+        assertThat(migrations).isEqualTo(15);
     }
 
     @Test
@@ -90,6 +93,14 @@ class FlywayMigrationTest {
         assertThat(columns("tb_shop")).contains("commission_rate");
         assertThat(columns("tb_voucher_waitlist")).contains(
                 "id", "voucher_id", "user_id", "status", "order_id", "create_time", "update_time");
+        assertThat(columns("tb_merchant_wallet")).contains(
+                "shop_id", "available_balance", "frozen_balance", "total_withdrawn",
+                "create_time", "update_time");
+        assertThat(columns("tb_wallet_ledger")).contains(
+                "id", "shop_id", "biz_type", "biz_id", "amount", "balance_after", "remark", "create_time");
+        assertThat(columns("tb_withdrawal")).contains(
+                "id", "shop_id", "merchant_user_id", "amount", "status",
+                "apply_time", "audit_time", "auditor_id", "reject_reason");
         assertThat(columns("tb_user")).contains("role", "shop_id", "status");
         Integer shopRate = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM tb_shop WHERE commission_rate = 0.0500", Integer.class);
@@ -130,6 +141,8 @@ class FlywayMigrationTest {
         assertThat(indexes("tb_reconcile_snapshot")).contains("idx_voucher_time");
         assertThat(indexes("tb_settlement_daily")).contains("uk_shop_date");
         assertThat(indexes("tb_voucher_waitlist")).contains("uk_voucher_user", "idx_status_create");
+        assertThat(indexes("tb_wallet_ledger")).contains("uk_wallet_biz", "idx_shop_created");
+        assertThat(indexes("tb_withdrawal")).contains("idx_shop_status", "idx_status_apply");
     }
 
     @Test
@@ -143,8 +156,8 @@ class FlywayMigrationTest {
                         + "WHERE table_schema = DATABASE() AND table_name LIKE 'tb_%'",
                 String.class);
 
-        assertThat(engines).hasSize(10).containsOnly("InnoDB");
-        assertThat(collations).hasSize(10).containsOnly("utf8mb4_0900_ai_ci");
+        assertThat(engines).hasSize(13).containsOnly("InnoDB");
+        assertThat(collations).hasSize(13).containsOnly("utf8mb4_0900_ai_ci");
     }
 
     @Test

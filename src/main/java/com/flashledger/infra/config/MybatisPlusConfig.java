@@ -21,7 +21,8 @@ import org.springframework.context.annotation.Configuration;
         "com.flashledger.verify.mapper",
         "com.flashledger.refund.mapper",
         "com.flashledger.settle.mapper",
-        "com.flashledger.seckill.mapper"
+        "com.flashledger.seckill.mapper",
+        "com.flashledger.wallet.mapper"
 })
 public class MybatisPlusConfig {
 

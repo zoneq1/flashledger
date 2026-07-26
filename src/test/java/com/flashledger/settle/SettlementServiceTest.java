@@ -12,6 +12,7 @@ import com.flashledger.shop.domain.Shop;
 import com.flashledger.shop.mapper.ShopMapper;
 import com.flashledger.user.domain.User;
 import com.flashledger.user.mapper.UserMapper;
+import com.flashledger.wallet.service.MerchantWalletService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,12 +61,21 @@ class SettlementServiceTest {
     private UserMapper userMapper;
     @Mock
     private ShopMapper shopMapper;
+    @Mock
+    private TransactionTemplate transactionTemplate;
+    @Mock
+    private MerchantWalletService merchantWalletService;
 
     private SettlementService service;
 
     @BeforeEach
     void setUp() {
-        service = new SettlementService(settlementDailyMapper, voucherOrderMapper, userMapper, shopMapper);
+        service = new SettlementService(settlementDailyMapper, voucherOrderMapper, userMapper, shopMapper,
+                transactionTemplate, merchantWalletService);
+        lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
         AuthContext.setUserId(1L);
     }
 

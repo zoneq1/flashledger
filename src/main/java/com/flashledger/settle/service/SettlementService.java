@@ -15,9 +15,11 @@ import com.flashledger.shop.domain.Shop;
 import com.flashledger.shop.mapper.ShopMapper;
 import com.flashledger.user.domain.User;
 import com.flashledger.user.mapper.UserMapper;
+import com.flashledger.wallet.service.MerchantWalletService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -45,15 +47,21 @@ public class SettlementService {
     private final VoucherOrderMapper voucherOrderMapper;
     private final UserMapper userMapper;
     private final ShopMapper shopMapper;
+    private final TransactionTemplate transactionTemplate;
+    private final MerchantWalletService merchantWalletService;
 
     public SettlementService(SettlementDailyMapper settlementDailyMapper,
                              VoucherOrderMapper voucherOrderMapper,
                              UserMapper userMapper,
-                             ShopMapper shopMapper) {
+                             ShopMapper shopMapper,
+                             TransactionTemplate transactionTemplate,
+                             MerchantWalletService merchantWalletService) {
         this.settlementDailyMapper = settlementDailyMapper;
         this.voucherOrderMapper = voucherOrderMapper;
         this.userMapper = userMapper;
         this.shopMapper = shopMapper;
+        this.transactionTemplate = transactionTemplate;
+        this.merchantWalletService = merchantWalletService;
     }
 
     /**
@@ -171,8 +179,16 @@ public class SettlementService {
         if (confirmed) {
             return SettlementDailyVO.from(daily);
         }
-        int affected = settlementDailyMapper.confirmIfDraft(id);
-        if (affected == 0) {
+        Integer affected = transactionTemplate.execute(status -> {
+            int rows = settlementDailyMapper.confirmIfDraft(id);
+            if (rows == 0) {
+                return 0;
+            }
+            // 日结确认与钱包入账同一事务：钱包流水唯一键兜底，失败则整体回滚
+            merchantWalletService.creditSettlement(daily.getShopId(), id, daily.getMerchantAmount());
+            return rows;
+        });
+        if (affected == null || affected == 0) {
             SettlementDaily latest = settlementDailyMapper.selectById(id);
             if (latest != null && Integer.valueOf(1).equals(latest.getStatus())) {
                 return SettlementDailyVO.from(latest);
@@ -180,7 +196,7 @@ public class SettlementService {
             throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单确认失败");
         }
         SettlementDaily latest = settlementDailyMapper.selectById(id);
-        log.info("日结单确认成功 id={} shopId={} statDate={}", id, daily.getShopId(), daily.getStatDate());
+        log.info("日结单确认成功并入账 id={} shopId={} statDate={}", id, daily.getShopId(), daily.getStatDate());
         return SettlementDailyVO.from(latest == null ? daily : latest);
     }
 

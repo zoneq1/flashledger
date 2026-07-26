@@ -57,8 +57,8 @@
 | 角色 | 能力 |
 |---|---|
 | 用户 C 端 | 浏览券、参与秒杀、支付、查看订单、申请退款、出示券码；秒杀券售罄时可候补排队 |
-| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异；不能购买任何券（下单、秒杀、支付返回 40300） |
-| 运营 Admin | 管理全部商户与店铺、设置店铺佣金率；查看全平台订单（只读，按店铺/状态/下单日期筛选分页）；创建并上下架券、配置库存与限流、触发对账、查看差异；不能购买任何券（下单、秒杀、支付返回 40300） |
+| 商户 B 端 | 账号 `role=2` 并绑定唯一店铺（`shop_id`，演示账号 `13700000000`）；核销本店券码、查看本店日结单与流水、创建并上下架本店券、编辑本店下架或过期券（延长结束时间后可重新上架）、查看本店券对账差异、查看本店钱包并申请提现；不能购买任何券（下单、秒杀、支付返回 40300） |
+| 运营 Admin | 管理全部商户与店铺、设置店铺佣金率、审核商户提现；查看全平台订单（只读，按店铺/状态/下单日期筛选分页）；创建并上下架券、配置库存与限流、触发对账、查看差异；不能购买任何券（下单、秒杀、支付返回 40300） |
 | 系统 | 消费落库、超时取消、退款补偿、对账告警、指标上报 |
 
 ### 2.2 用例清单
@@ -211,6 +211,9 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
 | `tb_reconcile_snapshot` | W2-G 卡 | 对账快照与差异，`idx_voucher_time` |
 | `tb_voucher_waitlist` | W6-G 卡 | 秒杀候补队列，`uk_voucher_user(voucher_id, user_id)` 防重复，`idx_status_create(status, create_time)` 供重建与扫描；`status` 0 候补中 / 1 已递补 / 2 已取消 / 3 已过期 |
+| `tb_merchant_wallet` | 商户钱包卡 | 一店一钱包（`shop_id` 主键）；`available_balance`、`frozen_balance`、`total_withdrawn` |
+| `tb_wallet_ledger` | 商户钱包卡 | 钱包资金流水，`uk_wallet_biz(shop_id, biz_type, biz_id)` 防重复入账，`idx_shop_created(shop_id, create_time)` |
+| `tb_withdrawal` | 商户钱包卡 | 提现申请，`status` 0 待审核 / 1 已打款 / 2 已驳回，`idx_shop_status(shop_id, status)`、`idx_status_apply(status, apply_time)` |
 
 DDL 约定（V1 起强制，后续 migration 同样遵守）：
 
@@ -225,7 +228,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）。迁移测试断言 `flyway_schema_history` 为 13 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）；W6-G 追加 `V14__add_voucher_waitlist.sql`（`tb_voucher_waitlist`）；商户钱包追加 `V15__add_merchant_wallet.sql`（`tb_merchant_wallet`、`tb_wallet_ledger`、`tb_withdrawal`）。迁移测试断言 `flyway_schema_history` 为 15 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -452,6 +455,13 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 33 | POST | `/api/v1/seckill/{voucherId}/waitlist` | 加入售罄候补（仅普通用户；仅进行中的秒杀券且 Redis 库存 ≤ 0；已购买过该券不可候补） | 是（`uk_voucher_user`） |
 | 34 | GET | `/api/v1/seckill/{voucherId}/waitlist` | 查询当前登录用户的候补状态与名次（`state`/`position`/`waitingCount`/`orderId`） | 是 |
 | 35 | DELETE | `/api/v1/seckill/{voucherId}/waitlist` | 退出候补（仅候补中可退出；已递补/已过期返回当前状态） | 是 |
+| 36 | GET | `/api/v1/merchant/wallet` | 商户钱包概览（仅商户；可用余额、冻结金额、累计已打款、账户总额） | 是 |
+| 37 | GET | `/api/v1/merchant/wallet/ledger?page=&size=` | 商户钱包流水分页（仅商户；按发生时间倒序） | 是 |
+| 38 | POST | `/api/v1/merchant/withdrawal` | 商户申请提现（仅商户；body `{amount}`，金额 2 位小数，可用余额不足返回 40903） | 是（转账事务锁钱包行） |
+| 39 | GET | `/api/v1/merchant/withdrawal/page?status=&page=&size=` | 商户提现记录分页（仅商户；可按 0/1/2 过滤） | 是 |
+| 40 | GET | `/api/v1/admin/withdrawal/page?shopId=&status=&page=&size=` | 管理端提现申请分页（仅管理员） | 是 |
+| 41 | POST | `/api/v1/admin/withdrawal/{id}/approve` | 管理员审核通过（视为已打款；幂等） | 是（状态 CAS + 钱包锁） |
+| 42 | POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员审核驳回（body `{reason}`；金额退回可用余额；幂等） | 是（状态 CAS + 钱包锁） |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
@@ -871,6 +881,19 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 | 流水 | `GET /api/v1/settlement/orders`：直接读 `tb_voucher_order JOIN tb_voucher`，按 `v.shop_id` 过滤，可选日期按 `create_time` 落在自然日 `[start, end)`，可选 `status`，`create_time DESC, id DESC` 分页（size 默认 20、上限 100）；管理员或绑定该店的商户可读 |
 
 > 跨日时序：T 日核销、T+1 退款，按 `refund_time` 计入 D+1 的 `refund_amount`，不回改 D 日的 `used_amount`——历史结账单不可变，调整项挂在下一天。这是财务系统的通行做法，也是面试里能讲清的一句话。
+
+### 6.8 商户钱包与提现
+
+| 项 | 设计 |
+|---|---|
+| 账户 | 一店一钱包（`tb_merchant_wallet.shop_id` 为主键），钱包余额随店铺归属，不随商户账号启停变化 |
+| 入账 | 日结单确认（`0→1`）的同一事务内，按 `merchant_amount` 给钱包记一笔 `SETTLEMENT` 流水并增加 `available_balance`；草稿不入账；`merchant_amount=0` 不产生流水；金额为负时允许余额为负，用于后续抵扣 |
+| 流水幂等 | `tb_wallet_ledger.uk_wallet_biz(shop_id, biz_type, biz_id)` 保证同日结单/同提现单只记一次；确认重复或审核重复不会重复改余额 |
+| 提现申请 | 商户提交 `{amount}`（>0、最多 2 位小数）；事务内锁钱包行，校验 `available_balance >= amount` 后执行 `available -= amount, frozen += amount`，生成 `status=0` 提现单；可用余额不足返回 40903 |
+| 审核通过 | 管理员通过：`status 0→1`、锁钱包行 `frozen -= amount, total_withdrawn += amount`，写一条负数 `WITHDRAWAL_PAID` 流水；重复通过幂等返回（已驳回返回 40903） |
+| 审核驳回 | 管理员驳回（原因必填 ≤200 字）：`status 0→2`、`frozen -= amount, available += amount`，不写资金流水；重复驳回幂等返回（已打款返回 40903） |
+| 权限 | 钱包与提现接口 `/api/v1/merchant/**` 仅启用状态的商户（`role=2, status=1, shop_id 非空`）可访问，且只能看到本店数据；提现审核接口 `/api/v1/admin/withdrawal/**` 仅管理员可访问 |
+| 边界 | 本卡不接真实打款通道，管理员“通过”即视为已打款；不做商户撤销提现；提现单审核为状态 CAS + 钱包行锁串行化，重复请求不重复扣款 |
 
 ---
 

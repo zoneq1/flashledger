@@ -49,6 +49,13 @@ const merchantError = ref('');
 const merchantForbidden = ref(false);
 const merchantForm = ref({ phone: '', shopId: '' });
 
+const withdrawals = ref([]);
+const withdrawalLoading = ref(false);
+const withdrawalBusy = ref(false);
+const withdrawalError = ref('');
+const withdrawalForbidden = ref(false);
+const withdrawalStatus = ref('ALL');
+
 function emptyVoucherForm() {
     return {
         title: '',
@@ -392,6 +399,89 @@ async function saveCommissionRate(merchant) {
     }
 }
 
+function withdrawalStatusLabel(value) {
+    const map = { 0: '待审核', 1: '已打款', 2: '已驳回' };
+    return map[Number(value)] || `状态 ${value}`;
+}
+
+async function loadWithdrawals() {
+    withdrawalError.value = '';
+    withdrawalForbidden.value = false;
+    withdrawalLoading.value = true;
+    try {
+        const data = await api.getAdminWithdrawals(withdrawalStatus.value, 1, 50);
+        withdrawals.value = (data?.records || []).map((item) => ({ ...item, reasonDraft: '' }));
+    } catch (err) {
+        withdrawals.value = [];
+        if (err.code === 40300) {
+            withdrawalForbidden.value = true;
+        } else {
+            withdrawalError.value = err.message || '提现申请加载失败';
+        }
+    } finally {
+        withdrawalLoading.value = false;
+    }
+}
+
+async function approveWithdrawal(item) {
+    const ok = await askConfirm({
+        title: '确认打款',
+        message: `确认后提现单 #${item.id}（店铺 ${item.shopName || item.shopId}，¥ ${Number(item.amount).toFixed(2)}）将标记为已打款，冻结金额扣除。`,
+        confirmText: '确认打款'
+    });
+    if (!ok) {
+        return;
+    }
+    withdrawalError.value = '';
+    withdrawalForbidden.value = false;
+    withdrawalBusy.value = true;
+    try {
+        await api.approveWithdrawal(item.id);
+        notify('提现已通过并打款', 'success');
+        await loadWithdrawals();
+    } catch (err) {
+        if (err.code === 40300) {
+            withdrawalForbidden.value = true;
+        } else {
+            withdrawalError.value = err.message || '审核失败';
+        }
+    } finally {
+        withdrawalBusy.value = false;
+    }
+}
+
+async function rejectWithdrawal(item) {
+    const reason = String(item.reasonDraft || '').trim();
+    if (!reason) {
+        withdrawalError.value = '请填写驳回原因';
+        return;
+    }
+    const ok = await askConfirm({
+        title: '驳回提现',
+        message: `驳回后提现单 #${item.id} 的金额将退回商户可用余额。`,
+        confirmText: '驳回'
+    });
+    if (!ok) {
+        return;
+    }
+    withdrawalError.value = '';
+    withdrawalForbidden.value = false;
+    withdrawalBusy.value = true;
+    try {
+        await api.rejectWithdrawal(item.id, reason);
+        notify('提现已驳回，金额退回商户可用余额', 'success');
+        await loadWithdrawals();
+    } catch (err) {
+        if (err.code === 40300) {
+            withdrawalForbidden.value = true;
+        } else {
+            withdrawalError.value = err.message || '驳回失败';
+        }
+    } finally {
+        withdrawalBusy.value = false;
+    }
+}
+
 onMounted(async () => {
     try {
         const list = await api.listShops();
@@ -403,10 +493,15 @@ onMounted(async () => {
         error.value = err.message || '店铺加载失败';
     }
     loadMerchants();
+    loadWithdrawals();
 });
 
 watch(shopId, () => {
     loadVouchers();
+});
+
+watch(withdrawalStatus, () => {
+    loadWithdrawals();
 });
 
 async function query() {
@@ -901,6 +996,88 @@ async function confirmDaily() {
                     <code>POST /api/v1/admin/merchant · /{id}/shop · /{id}/status · PUT /api/v1/admin/shop/{id}/commission-rate</code>
                     <button class="text-link" type="button" :disabled="merchantLoading" @click="loadMerchants">
                         {{ merchantLoading ? '刷新中…' : '刷新列表' }}
+                    </button>
+                </div>
+            </section>
+
+            <section class="ledger-module ledger-module-live">
+                <header class="module-head">
+                    <span class="module-no num">E</span>
+                    <div class="module-title">
+                        <h2>提现审核</h2>
+                        <span class="kicker">WITHDRAWAL REVIEW</span>
+                    </div>
+                    <span class="module-status module-status-live">已接入</span>
+                </header>
+
+                <p class="module-desc">
+                    查看商户提现申请；通过即视为已打款并扣减冻结金额，驳回则把金额退回商户可用余额。
+                    审核操作幂等，重复提交不会重复扣款或退款。
+                </p>
+
+                <form class="settle-form" @submit.prevent="loadWithdrawals">
+                    <label>
+                        <span>提现状态</span>
+                        <select v-model="withdrawalStatus">
+                            <option value="ALL">全部</option>
+                            <option value="0">待审核</option>
+                            <option value="1">已打款</option>
+                            <option value="2">已驳回</option>
+                        </select>
+                    </label>
+                    <button class="btn btn-primary" type="submit" :disabled="withdrawalLoading">
+                        {{ withdrawalLoading ? '刷新中…' : '查询' }}
+                    </button>
+                </form>
+
+                <p v-if="withdrawalError" class="settle-error" role="alert">{{ withdrawalError }}</p>
+                <p v-else-if="withdrawalForbidden" class="settle-hint">当前账号无管理员权限，请使用管理员账号登录。</p>
+
+                <div class="merchant-list">
+                    <div class="merchant-row merchant-head">
+                        <span>提现单 / 店铺</span>
+                        <span>金额</span>
+                        <span>状态 / 申请时间</span>
+                        <span>审核信息</span>
+                        <span>操作</span>
+                    </div>
+                    <div v-if="withdrawalLoading" class="merchant-row merchant-empty">加载中…</div>
+                    <div v-else-if="!withdrawals.length" class="merchant-row merchant-empty">暂无提现申请</div>
+                    <template v-else>
+                        <div v-for="item in withdrawals" :key="item.id" class="merchant-row">
+                            <span class="voucher-name">
+                                <strong>#{{ item.id }} · {{ item.shopName || `店铺 ${item.shopId}` }}</strong>
+                                <small class="num">shop #{{ item.shopId }}</small>
+                            </span>
+                            <span class="num">{{ money(item.amount) }}</span>
+                            <span>
+                                <span class="stamp" :class="Number(item.status) === 1 ? 'stamp-used' : 'stamp-pending'">
+                                    {{ withdrawalStatusLabel(item.status) }}
+                                </span>
+                                <small class="num">{{ item.applyTime || '—' }}</small>
+                            </span>
+                            <span class="voucher-name">
+                                <small class="num">{{ item.auditTime || '—' }}</small>
+                                <small>{{ item.rejectReason || '—' }}</small>
+                            </span>
+                            <span v-if="Number(item.status) === 0" class="merchant-actions">
+                                <input v-model="item.reasonDraft" type="text" placeholder="驳回原因" :disabled="withdrawalBusy">
+                                <button class="btn btn-quiet btn-small" type="button" :disabled="withdrawalBusy" @click="approveWithdrawal(item)">
+                                    通过打款
+                                </button>
+                                <button class="btn btn-quiet btn-small" type="button" :disabled="withdrawalBusy" @click="rejectWithdrawal(item)">
+                                    驳回
+                                </button>
+                            </span>
+                            <span v-else class="merchant-hint">已处理</span>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="module-foot">
+                    <code>GET /api/v1/admin/withdrawal/page · POST /api/v1/admin/withdrawal/{id}/approve · /reject</code>
+                    <button class="text-link" type="button" :disabled="withdrawalLoading" @click="loadWithdrawals">
+                        {{ withdrawalLoading ? '刷新中…' : '刷新列表' }}
                     </button>
                 </div>
             </section>

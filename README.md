@@ -34,7 +34,8 @@ RocketMQ 5.x
 
 - 秒杀链路先在 Redis 用 Lua 原子预扣并记录在途占位，再发 RocketMQ 异步落单；秒杀券每人永久一单（取消/退款后仍不能重复购买），最终由 DB 唯一键 `uk_seckill_buyer` 兜底；普通券不限购，可重复下单。
 - 核销在一个本地事务内完成 `CAS 2→3 + 写 SETTLE 本地消息`；订单退款走 `2→5→6`，`REFUND` 消息经本地消息表可靠投递，`stock_backed` 保证库存只回补一次。
-- 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。平台按店铺佣金率（默认 5%）抽佣，日结单保存费率快照、平台服务费和商户应结；费率变更只影响后续草稿重算，不覆盖已确认日结。
+- 日结单（`tb_settlement_daily`）由 SETTLE 消费和每日定时任务维护：草稿可重算，确认（CAS `0→1`）后排他锁定，重算不一致只告警不改账。平台按店铺佣金率（默认 5%）抽佣，日结单保存费率快照、平台服务费和商户应结；费率变更只影响后续草稿重算，不覆盖已确认日结。日结确认与商户钱包入账同事务，入账由钱包流水唯一键兜底幂等。
+- 商户钱包按店铺建账；商户可申请提现，管理员审核通过（视为已打款）或驳回退回可用余额，提现单与钱包余额在同一事务内变更。
 - 对账快照定时记录 Redis 与 DB 库存/订单差异，结果写入 `tb_reconcile_snapshot`。
 
 ## 目录
@@ -49,10 +50,11 @@ src/main/java/com/flashledger/
   order/       订单、支付、取消、退款、下单消息
   verify/      核销与 SETTLE 本地消息
   settle/      日结单生成、查询、确认与 SETTLE 消费
+  wallet/      商户钱包、资金流水与提现审核
   reconcile/   库存对账与快照
   infra/       Redis、MQ、本地消息表、拦截器、指标、定时任务
 src/main/resources/
-  db/migration/     Flyway 迁移（V1–V10）
+  db/migration/     Flyway 迁移（V1–V15）
   lua/              Redis 原子脚本
 frontend/           Vue 3 演示前端（Vite 构建到 static/）
 deploy/             docker-compose、broker.conf、Nginx edge 配置、.env.example
@@ -143,6 +145,13 @@ mvn spring-boot:run
 | PUT | `/api/v1/admin/voucher/{id}` | 管理员编辑任意下架或过期券的展示信息、金额与活动时间 |
 | GET | `/api/v1/admin/order/page` | 管理员查询全平台订单（`shopId`、`date`、`status`、`page`、`size`，只读） |
 | PUT | `/api/v1/admin/shop/{id}/commission-rate` | 管理员设置店铺佣金率（`commissionRate`，0~1，最多 4 位小数） |
+| GET | `/api/v1/merchant/wallet` | 商户钱包概览（可用余额、冻结金额、累计已打款） |
+| GET | `/api/v1/merchant/wallet/ledger` | 商户钱包流水分页 |
+| POST | `/api/v1/merchant/withdrawal` | 商户申请提现（`amount`） |
+| GET | `/api/v1/merchant/withdrawal/page` | 商户提现记录分页 |
+| GET | `/api/v1/admin/withdrawal/page` | 管理员查看提现申请（`shopId`、`status`、分页） |
+| POST | `/api/v1/admin/withdrawal/{id}/approve` | 管理员审核通过（已打款） |
+| POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员驳回提现（`reason`，金额退回可用余额） |
 
 登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异；管理员可查询全平台订单（只读）；管理员与商户账号均不能购买任何券（下单、秒杀、支付返回 40300），但可查看、取消、退款已有订单。秒杀券到达结束时间后由定时任务置为过期（每 60 秒，可用 `flashledger.voucher.expire.*` 配置）并自动从首页隐藏；商户或管理员可修改过期券的结束时间后重新上架。前端按角色展示导航：普通用户（首页、我的订单）、商户（首页、商户工作台、本店核销）、管理员（首页、订单管理、核销、后台）。
 
@@ -156,7 +165,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 166 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购、售罄候补队列等）。
+当前基线为 172 个测试全部通过（含迁移校验、日结与平台抽佣、退款、核销、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购、售罄候补队列、商户钱包与提现审核等）。
 
 ## 预检、一键验收与 CI
 

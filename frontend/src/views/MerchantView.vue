@@ -72,6 +72,18 @@ const diffError = ref('');
 const diffForbidden = ref(false);
 const diffNotFound = ref(false);
 
+const wallet = ref(null);
+const walletLoading = ref(false);
+const walletError = ref('');
+const walletForbidden = ref(false);
+const withdrawAmount = ref('');
+const withdrawBusy = ref(false);
+const ledger = ref([]);
+const ledgerTotal = ref(0);
+const ledgerLoading = ref(false);
+const withdrawals = ref([]);
+const withdrawalsLoading = ref(false);
+
 function emptyVoucherForm() {
     return {
         title: '',
@@ -384,6 +396,108 @@ async function fetchDiff() {
     }
 }
 
+function withdrawalStatusLabel(value) {
+    const map = { 0: '待审核', 1: '已打款', 2: '已驳回' };
+    return map[Number(value)] || `状态 ${value}`;
+}
+
+function ledgerBizLabel(value) {
+    const map = { SETTLEMENT: '日结入账', WITHDRAWAL_PAID: '提现打款' };
+    return map[value] || value;
+}
+
+async function loadWallet() {
+    walletError.value = '';
+    walletForbidden.value = false;
+    walletLoading.value = true;
+    try {
+        wallet.value = await api.getWallet();
+    } catch (err) {
+        wallet.value = null;
+        if (err.code === 40300) {
+            walletForbidden.value = true;
+        } else {
+            walletError.value = err.message || '钱包加载失败';
+        }
+    } finally {
+        walletLoading.value = false;
+    }
+}
+
+async function loadLedger() {
+    ledgerLoading.value = true;
+    try {
+        const data = await api.getWalletLedger(1, 20);
+        ledger.value = data?.records || [];
+        ledgerTotal.value = Number(data?.total || 0);
+    } catch (err) {
+        ledger.value = [];
+        ledgerTotal.value = 0;
+        if (err.code === 40300) {
+            walletForbidden.value = true;
+        } else {
+            walletError.value = err.message || '资金流水加载失败';
+        }
+    } finally {
+        ledgerLoading.value = false;
+    }
+}
+
+async function loadWithdrawals() {
+    withdrawalsLoading.value = true;
+    try {
+        const data = await api.getMerchantWithdrawals('ALL', 1, 20);
+        withdrawals.value = data?.records || [];
+    } catch (err) {
+        withdrawals.value = [];
+        if (err.code === 40300) {
+            walletForbidden.value = true;
+        } else {
+            walletError.value = err.message || '提现记录加载失败';
+        }
+    } finally {
+        withdrawalsLoading.value = false;
+    }
+}
+
+async function submitWithdraw() {
+    walletError.value = '';
+    walletForbidden.value = false;
+    const raw = String(withdrawAmount.value ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+        walletError.value = '提现金额必须大于 0 且最多两位小数';
+        return;
+    }
+    const amountValue = Number(raw);
+    if (wallet.value && amountValue > Number(wallet.value.availableBalance || 0)) {
+        walletError.value = '可用余额不足';
+        return;
+    }
+    const ok = await askConfirm({
+        title: '申请提现',
+        message: `将从可用余额中提现 ¥ ${amountValue.toFixed(2)}，提交后由管理员审核。`,
+        confirmText: '申请提现'
+    });
+    if (!ok) {
+        return;
+    }
+    withdrawBusy.value = true;
+    try {
+        await api.withdraw(amountValue);
+        withdrawAmount.value = '';
+        notify('提现申请已提交，等待管理员审核', 'success');
+        await Promise.all([loadWallet(), loadWithdrawals(), loadLedger()]);
+    } catch (err) {
+        if (err.code === 40300) {
+            walletForbidden.value = true;
+        } else {
+            walletError.value = err.message || '提现申请失败';
+        }
+    } finally {
+        withdrawBusy.value = false;
+    }
+}
+
 onMounted(async () => {
     try {
         shops.value = (await api.listShops()) || [];
@@ -392,6 +506,9 @@ onMounted(async () => {
     }
     query();
     loadVouchers();
+    loadWallet();
+    loadLedger();
+    loadWithdrawals();
 });
 </script>
 
@@ -521,6 +638,94 @@ onMounted(async () => {
                     <button class="btn btn-quiet btn-small" type="button" :disabled="page <= 1 || flowLoading" @click="goPage(page - 1)">上一页</button>
                     <button class="btn btn-quiet btn-small" type="button" :disabled="page >= totalPages || flowLoading" @click="goPage(page + 1)">下一页</button>
                 </div>
+            </div>
+        </section>
+
+        <section class="merchant-panel">
+            <header class="panel-head">
+                <div>
+                    <h2>钱包与提现</h2>
+                    <span class="kicker">MERCHANT WALLET</span>
+                </div>
+                <code>GET /api/v1/merchant/wallet</code>
+            </header>
+
+            <p v-if="walletError" class="merchant-error" role="alert">{{ walletError }}</p>
+            <p v-else-if="walletForbidden" class="merchant-hint">当前账号无权访问商户钱包，或商户账号已停用。</p>
+            <p v-else-if="walletLoading && !wallet" class="merchant-hint">加载中…</p>
+
+            <div v-if="wallet" class="daily-card">
+                <div class="daily-meta">
+                    <span>{{ wallet.shopName }} · #{{ wallet.shopId }}</span>
+                    <span class="stamp stamp-pending">商户钱包</span>
+                </div>
+                <div class="daily-grid">
+                    <span>可用余额<strong class="num">¥ {{ amount(wallet.availableBalance) }}</strong></span>
+                    <span>冻结金额<strong class="num">¥ {{ amount(wallet.frozenBalance) }}</strong></span>
+                    <span>累计已打款<strong class="num">¥ {{ amount(wallet.totalWithdrawn) }}</strong></span>
+                    <span>账户总额<strong class="num">¥ {{ amount(wallet.totalBalance) }}</strong></span>
+                </div>
+                <p class="merchant-hint">日结单确认后商户应结自动入账；草稿日结不计入余额。</p>
+            </div>
+
+            <form class="merchant-filter" @submit.prevent="submitWithdraw">
+                <label>
+                    <span>提现金额</span>
+                    <input v-model="withdrawAmount" type="text" inputmode="decimal" placeholder="例如 100.00">
+                </label>
+                <button class="btn btn-primary btn-small" type="submit" :disabled="withdrawBusy || walletLoading">
+                    {{ withdrawBusy ? '提交中…' : '申请提现' }}
+                </button>
+                <button class="btn btn-quiet btn-small" type="button" :disabled="walletLoading" @click="loadWallet">
+                    刷新余额
+                </button>
+            </form>
+
+            <div class="flow-table wallet-table">
+                <div class="flow-row flow-head">
+                    <span>申请时间</span>
+                    <span>金额</span>
+                    <span>状态</span>
+                    <span>审核时间 / 驳回原因</span>
+                </div>
+                <div v-if="withdrawalsLoading" class="flow-row flow-empty">加载中…</div>
+                <div v-else-if="!withdrawals.length" class="flow-row flow-empty">暂无提现记录</div>
+                <template v-else>
+                    <div v-for="item in withdrawals" :key="item.id" class="flow-row">
+                        <span class="num">{{ item.applyTime || '—' }}</span>
+                        <span class="num">¥ {{ amount(item.amount) }}</span>
+                        <span class="stamp" :class="Number(item.status) === 1 ? 'stamp-used' : 'stamp-pending'">
+                            {{ withdrawalStatusLabel(item.status) }}
+                        </span>
+                        <span class="num">{{ item.auditTime || '—' }} / {{ item.rejectReason || '—' }}</span>
+                    </div>
+                </template>
+            </div>
+
+            <div class="flow-table wallet-table">
+                <div class="flow-row flow-head">
+                    <span>时间</span>
+                    <span>类型</span>
+                    <span>金额</span>
+                    <span>变动后总额 / 说明</span>
+                </div>
+                <div v-if="ledgerLoading" class="flow-row flow-empty">加载中…</div>
+                <div v-else-if="!ledger.length" class="flow-row flow-empty">暂无资金流水</div>
+                <template v-else>
+                    <div v-for="item in ledger" :key="item.id" class="flow-row">
+                        <span class="num">{{ item.createTime || '—' }}</span>
+                        <span>{{ ledgerBizLabel(item.bizType) }}</span>
+                        <span class="num">¥ {{ amount(item.amount) }}</span>
+                        <span class="num">¥ {{ amount(item.balanceAfter) }} / {{ item.remark || '—' }}</span>
+                    </div>
+                </template>
+            </div>
+            <div class="flow-foot">
+                <code>GET /api/v1/merchant/wallet/ledger · POST /api/v1/merchant/withdrawal</code>
+                <button class="btn btn-quiet btn-small" type="button" :disabled="withdrawalsLoading || ledgerLoading"
+                        @click="loadLedger(); loadWithdrawals()">
+                    {{ withdrawalsLoading || ledgerLoading ? '刷新中…' : '刷新记录' }}
+                </button>
             </div>
         </section>
 
@@ -875,6 +1080,10 @@ onMounted(async () => {
 .flow-table {
     margin-top: 14px;
     font-size: 12px;
+}
+
+.wallet-table .flow-row {
+    grid-template-columns: minmax(140px, 1.4fr) minmax(90px, 0.7fr) 100px minmax(160px, 1.6fr);
 }
 
 .flow-row {

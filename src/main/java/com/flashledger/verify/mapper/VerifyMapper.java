@@ -22,6 +22,13 @@ public interface VerifyMapper {
     VoucherOrder selectByVerifyCode(@Param("verifyCode") String verifyCode);
 
     /**
+     * 按订单号查订单，撤销核销需要核销时间与券码。
+     */
+    @Select("SELECT id, user_id, voucher_id, amount, status, verify_code, use_time "
+            + "FROM tb_voucher_order WHERE id = #{orderId}")
+    VoucherOrder selectById(@Param("orderId") Long orderId);
+
+    /**
      * 查询券所属商户，券不存在或未绑定商户时返回 null。
      */
     @Select("SELECT shop_id FROM tb_voucher WHERE id = #{voucherId}")
@@ -40,4 +47,11 @@ public interface VerifyMapper {
             + "WHERE id = #{orderId} AND status = 2")
     int verifyIfPaid(@Param("orderId") Long orderId,
                      @Param("useTime") LocalDateTime useTime);
+
+    /**
+     * 撤销核销 CAS：仅已核销订单可退回已支付，并清空核销时间（保留券码）。
+     */
+    @Update("UPDATE tb_voucher_order SET status = 2, use_time = NULL "
+            + "WHERE id = #{orderId} AND status = 3")
+    int revokeIfUsed(@Param("orderId") Long orderId);
 }

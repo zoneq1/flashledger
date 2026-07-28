@@ -243,13 +243,28 @@ class SettlementServiceTest {
         SettlementDaily locked = daily(10L, 1L, DATE, 2, "120.00", "50.00", 1);
         when(settlementDailyMapper.selectById(10L)).thenReturn(draft, locked);
         stubRecalc("2", "120.00", "50.00");
-        when(settlementDailyMapper.confirmIfDraft(10L)).thenReturn(1);
+        when(settlementDailyMapper.confirmIfDraft(any(SettlementDaily.class))).thenReturn(1);
 
         SettlementDailyVO vo = service.confirm(10L);
 
         assertEquals(1, vo.status());
-        verify(settlementDailyMapper).confirmIfDraft(10L);
+        verify(settlementDailyMapper).confirmIfDraft(draft);
         verify(settlementDailyMapper, never()).upsertDraft(any());
+    }
+
+    @Test
+    void confirmDraftCasConflictRejectsWithoutCrediting() {
+        stubMediatesAdmin();
+        stubShop(DEFAULT_RATE);
+        SettlementDaily draft = daily(10L, 1L, DATE, 2, "120.00", "50.00", 0);
+        when(settlementDailyMapper.selectById(10L)).thenReturn(draft, draft);
+        stubRecalc("2", "120.00", "50.00");
+        when(settlementDailyMapper.confirmIfDraft(any(SettlementDaily.class))).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class, () -> service.confirm(10L));
+
+        assertEquals(ResultCode.STATUS_NOT_ALLOWED, ex.getResultCode());
+        verifyNoInteractions(merchantWalletService);
     }
 
     @Test
@@ -263,7 +278,7 @@ class SettlementServiceTest {
         SettlementDailyVO vo = service.confirm(10L);
 
         assertEquals(1, vo.status());
-        verify(settlementDailyMapper, never()).confirmIfDraft(anyLong());
+        verify(settlementDailyMapper, never()).confirmIfDraft(any(SettlementDaily.class));
         verify(settlementDailyMapper, never()).upsertDraft(any());
     }
 
@@ -286,7 +301,7 @@ class SettlementServiceTest {
         assertAmount("3.50", refreshed.getPlatformFee());
         assertAmount("66.50", refreshed.getMerchantAmount());
         assertEquals(0, refreshed.getStatus());
-        verify(settlementDailyMapper, never()).confirmIfDraft(anyLong());
+        verify(settlementDailyMapper, never()).confirmIfDraft(any(SettlementDaily.class));
     }
 
     @Test
@@ -318,7 +333,7 @@ class SettlementServiceTest {
 
         assertEquals(ResultCode.STATUS_NOT_ALLOWED, ex.getResultCode());
         verify(settlementDailyMapper, never()).upsertDraft(any());
-        verify(settlementDailyMapper, never()).confirmIfDraft(anyLong());
+        verify(settlementDailyMapper, never()).confirmIfDraft(any(SettlementDaily.class));
     }
 
     @Test
@@ -333,7 +348,7 @@ class SettlementServiceTest {
 
         assertEquals(ResultCode.STATUS_NOT_ALLOWED, ex.getResultCode());
         verify(settlementDailyMapper, never()).upsertDraft(any());
-        verify(settlementDailyMapper, never()).confirmIfDraft(anyLong());
+        verify(settlementDailyMapper, never()).confirmIfDraft(any(SettlementDaily.class));
     }
 
     @Test

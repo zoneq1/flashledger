@@ -180,7 +180,8 @@ public class SettlementService {
             return SettlementDailyVO.from(daily);
         }
         Integer affected = transactionTemplate.execute(status -> {
-            int rows = settlementDailyMapper.confirmIfDraft(id);
+            // 金额条件 CAS：若期间草稿被撤销核销等操作刷新，则确认失败，避免按旧金额入账
+            int rows = settlementDailyMapper.confirmIfDraft(daily);
             if (rows == 0) {
                 return 0;
             }
@@ -193,7 +194,7 @@ public class SettlementService {
             if (latest != null && Integer.valueOf(1).equals(latest.getStatus())) {
                 return SettlementDailyVO.from(latest);
             }
-            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单确认失败");
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "日结单已变化，请重新确认");
         }
         SettlementDaily latest = settlementDailyMapper.selectById(id);
         log.info("日结单确认成功并入账 id={} shopId={} statDate={}", id, daily.getShopId(), daily.getStatDate());

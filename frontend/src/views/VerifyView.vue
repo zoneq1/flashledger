@@ -9,6 +9,7 @@ const shopId = ref('');
 const code = ref('');
 const error = ref('');
 const busy = ref(false);
+const revokeBusy = ref(false);
 const loadingShops = ref(false);
 const result = ref(null);
 const lockedShop = Boolean(authState.user?.role === 2 && authState.user?.shopId);
@@ -51,7 +52,7 @@ async function submit() {
         || `门店 ${shopId.value}`;
     const ok = await askConfirm({
         title: '确认核销',
-        message: `确认核销券码 ${normalized}（${shopName}）？核销后不可撤销。`,
+        message: `确认核销券码 ${normalized}（${shopName}）？核销后可在当日日结确认前撤销。`,
         confirmText: '确认核销',
         tone: 'danger'
     });
@@ -72,6 +73,32 @@ async function submit() {
         busy.value = false;
     }
 }
+
+async function revoke() {
+    if (!result.value?.orderId) {
+        return;
+    }
+    const ok = await askConfirm({
+        title: '撤销核销',
+        message: `确认撤销订单 #${result.value.orderId} 的核销？订单将退回已支付，所属日结需为草稿。`,
+        confirmText: '确认撤销',
+        tone: 'danger'
+    });
+    if (!ok) {
+        return;
+    }
+    revokeBusy.value = true;
+    error.value = '';
+    try {
+        await api.revokeVerify(result.value.orderId);
+        notify('已撤销核销，订单退回已支付', 'success');
+        result.value = null;
+    } catch (err) {
+        error.value = err.message || '撤销核销失败';
+    } finally {
+        revokeBusy.value = false;
+    }
+}
 </script>
 
 <template>
@@ -81,7 +108,7 @@ async function submit() {
             <h1>把票交回柜台，<br><em>让它完成一次履约。</em></h1>
             <p class="lede">
                 核销台面向管理员与绑定商户。选择门店并输入 12 位核销码，服务端会校验角色、状态机与归属；
-                只有已支付（PAID）的订单允许核销。
+                只有已支付（PAID）的订单允许核销；当日日结确认前可撤销核销。
             </p>
         </header>
 
@@ -139,6 +166,10 @@ async function submit() {
                             <dd class="num">{{ result.useTime }}</dd>
                         </div>
                     </dl>
+                    <button class="btn btn-ghost btn-small" type="button"
+                            :disabled="revokeBusy" @click="revoke">
+                        {{ revokeBusy ? '撤销中…' : '撤销核销' }}
+                    </button>
                 </section>
 
                 <button class="btn btn-primary btn-block verify-submit" type="submit" :disabled="busy">
@@ -178,8 +209,8 @@ async function submit() {
                 </ol>
 
                 <div class="manual-note">
-                    核销成功后会在同一本地事务内写入 SETTLE 消息，
-                    由结算消费者按核销日期重算商户日结草稿；已确认的日结单不会被覆盖。
+                    核销成功后会在同一本地事务内写入 SETTLE 消息并重算商户日结草稿；
+                    已确认的日结单不会被覆盖。撤销核销会退回已支付并冲正当日草稿，日结已确认则拒绝撤销。
                 </div>
             </aside>
         </div>

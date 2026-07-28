@@ -5,17 +5,23 @@ import com.flashledger.common.ResultCode;
 import com.flashledger.infra.outbox.OutboxService;
 import com.flashledger.infra.web.AuthContext;
 import com.flashledger.order.domain.VoucherOrder;
+import com.flashledger.settle.domain.SettlementDaily;
+import com.flashledger.settle.mapper.SettlementDailyMapper;
+import com.flashledger.settle.service.SettlementService;
 import com.flashledger.user.domain.User;
 import com.flashledger.user.mapper.UserMapper;
 import com.flashledger.verify.dto.VerifyRequest;
 import com.flashledger.verify.dto.VerifyVO;
 import com.flashledger.verify.mapper.VerifyMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -27,6 +33,8 @@ import java.util.Map;
  */
 @Service
 public class VerifyService {
+
+    private static final Logger log = LoggerFactory.getLogger(VerifyService.class);
 
     private static final int ADMIN_ROLE = 1;
     private static final int MERCHANT_ROLE = 2;
@@ -52,17 +60,23 @@ public class VerifyService {
     private final OutboxService outboxService;
     private final StringRedisTemplate redis;
     private final TransactionTemplate transactionTemplate;
+    private final SettlementService settlementService;
+    private final SettlementDailyMapper settlementDailyMapper;
 
     public VerifyService(UserMapper userMapper,
                          VerifyMapper verifyMapper,
                          OutboxService outboxService,
                          StringRedisTemplate redis,
-                         TransactionTemplate transactionTemplate) {
+                         TransactionTemplate transactionTemplate,
+                         SettlementService settlementService,
+                         SettlementDailyMapper settlementDailyMapper) {
         this.userMapper = userMapper;
         this.verifyMapper = verifyMapper;
         this.outboxService = outboxService;
         this.redis = redis;
         this.transactionTemplate = transactionTemplate;
+        this.settlementService = settlementService;
+        this.settlementDailyMapper = settlementDailyMapper;
     }
 
     /**
@@ -103,6 +117,8 @@ public class VerifyService {
                     return false;
                 }
                 outboxService.save(BIZ_TYPE_SETTLE, String.valueOf(order.getId()), payload);
+                // 本地消息以 orderId 幂等，撤销后再核销不会产生新的 SETTLE 消息，这里同事务直接重算日结草稿兜底
+                settlementService.rebuildDaily(shopId, useTime.toLocalDate());
                 return true;
             }));
         } catch (RuntimeException e) {
@@ -116,6 +132,62 @@ public class VerifyService {
         }
 
         return new VerifyVO(String.valueOf(order.getId()), STATUS_USED, useTime.format(FORMATTER));
+    }
+
+    /**
+     * 撤销核销：仅已核销订单、管理员或绑定该店商户可操作；
+     * 所属使用日期日结已确认则拒绝，草稿则在同事务内冲正重算；提交后释放券码预占。
+     */
+    public VerifyVO revoke(Long orderId) {
+        VoucherOrder order = verifyMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        Long shopId = verifyMapper.selectShopIdByVoucherId(order.getVoucherId());
+        if (shopId == null) {
+            throw new BizException(ResultCode.VOUCHER_NOT_OWNED);
+        }
+        requireVerifier(shopId);
+        if (!Integer.valueOf(STATUS_USED).equals(order.getStatus())) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "仅已核销订单可撤销");
+        }
+        LocalDateTime useTime = order.getUseTime();
+        if (useTime == null) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "核销时间缺失，无法撤销");
+        }
+        LocalDate statDate = useTime.toLocalDate();
+
+        Integer affected = transactionTemplate.execute(status -> {
+            SettlementDaily daily = settlementDailyMapper.selectByShopAndDateForUpdate(shopId, statDate);
+            if (daily != null && Integer.valueOf(1).equals(daily.getStatus())) {
+                throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "该订单所属日结单已确认，不能撤销核销");
+            }
+            int rows = verifyMapper.revokeIfUsed(orderId);
+            if (rows == 0) {
+                return 0;
+            }
+            if (daily != null) {
+                settlementService.rebuildDaily(shopId, statDate);
+            }
+            return rows;
+        });
+        if (affected == null || affected == 0) {
+            throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "订单状态已变化，无法撤销");
+        }
+        releasePreempt(order.getVerifyCode());
+        log.info("核销撤销 orderId={} shopId={} statDate={}", orderId, shopId, statDate);
+        return new VerifyVO(String.valueOf(orderId), STATUS_PAID, null);
+    }
+
+    private void releasePreempt(String verifyCode) {
+        if (verifyCode == null || verifyCode.isBlank()) {
+            return;
+        }
+        try {
+            redis.delete(PREEMPT_KEY_PREFIX + verifyCode);
+        } catch (RuntimeException e) {
+            log.warn("核销撤销后释放券码预占失败 verifyCode={}", verifyCode, e);
+        }
     }
 
     /**

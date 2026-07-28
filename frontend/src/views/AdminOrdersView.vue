@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../lib/api';
 import { amount, dateTime } from '../lib/format';
-import { notify } from '../lib/ui';
+import { askConfirm, notify } from '../lib/ui';
 
 const STATUS = {
     1: '待支付',
@@ -23,6 +23,7 @@ const records = ref([]);
 const total = ref(0);
 const loading = ref(false);
 const error = ref('');
+const revoking = ref(null);
 const totalPages = computed(() => Math.max(1, Math.ceil(Number(total.value || 0) / SIZE)));
 let requestSeq = 0;
 
@@ -94,6 +95,28 @@ function goPage(next) {
     loadOrders();
 }
 
+async function revoke(item) {
+    const ok = await askConfirm({
+        title: '撤销核销',
+        message: `确认撤销订单 #${item.orderId} 的核销？订单将退回已支付；若所属日结已确认则会被拒绝。`,
+        confirmText: '确认撤销',
+        tone: 'danger'
+    });
+    if (!ok) {
+        return;
+    }
+    revoking.value = item.orderId;
+    try {
+        await api.revokeVerify(item.orderId);
+        notify('已撤销核销', 'success');
+        await loadOrders();
+    } catch (err) {
+        notify(err.message || '撤销核销失败', 'error');
+    } finally {
+        revoking.value = null;
+    }
+}
+
 onMounted(() => {
     loadShops();
     loadOrders();
@@ -107,7 +130,7 @@ onMounted(() => {
                 <p class="kicker">ADMIN ORDERS / 02</p>
                 <h1>全平台订单，<br><em>一页看清。</em></h1>
                 <p class="lede">
-                    按店铺、状态与下单日期筛选全平台订单。本页只读，不改动订单与履约状态。
+                    按店铺、状态与下单日期筛选全平台订单，支持对已核销订单撤销核销；所属日结单已确认时不可撤销。
                 </p>
             </div>
             <div class="orders-badge">
@@ -182,6 +205,10 @@ onMounted(() => {
                     <div class="order-cell">
                         <small>核销 {{ dateTime(item.useTime) }}</small>
                         <small>退款 {{ dateTime(item.refundTime) }}</small>
+                        <button v-if="Number(item.status) === 3" class="btn btn-ghost btn-small order-revoke"
+                                type="button" :disabled="revoking === item.orderId" @click="revoke(item)">
+                            {{ revoking === item.orderId ? '撤销中…' : '撤销核销' }}
+                        </button>
                     </div>
                 </div>
             </div>
@@ -350,6 +377,11 @@ onMounted(() => {
 .order-cell small {
     color: var(--ink-3);
     font-size: 10px;
+}
+
+.order-revoke {
+    align-self: flex-start;
+    margin-top: 2px;
 }
 
 .order-empty {

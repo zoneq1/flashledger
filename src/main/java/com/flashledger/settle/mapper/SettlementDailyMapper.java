@@ -91,8 +91,24 @@ public interface SettlementDailyMapper extends BaseMapper<SettlementDaily> {
                                         @Param("statDate") LocalDate statDate);
 
     /**
-     * 确认日结单 CAS：仅草稿可改为已确认。
+     * 按商户与日期锁查日结单，供核销撤销判断是否已确认。
      */
-    @Update("UPDATE tb_settlement_daily SET status = 1 WHERE id = #{id} AND status = 0")
-    int confirmIfDraft(@Param("id") Long id);
+    @Select("SELECT * FROM tb_settlement_daily WHERE shop_id = #{shopId} AND stat_date = #{statDate} FOR UPDATE")
+    SettlementDaily selectByShopAndDateForUpdate(@Param("shopId") Long shopId,
+                                                 @Param("statDate") LocalDate statDate);
+
+    /**
+     * 确认日结单 CAS：仅草稿且金额口径未变化时可改为已确认。
+     * 与核销撤销并发时，防止按旧金额确认。
+     */
+    @Update("UPDATE tb_settlement_daily SET status = 1 "
+            + "WHERE id = #{id} AND status = 0 "
+            + "AND order_count = #{orderCount} "
+            + "AND used_amount = #{usedAmount} "
+            + "AND refund_amount = #{refundAmount} "
+            + "AND net_amount = #{netAmount} "
+            + "AND commission_rate = #{commissionRate} "
+            + "AND platform_fee = #{platformFee} "
+            + "AND merchant_amount = #{merchantAmount}")
+    int confirmIfDraft(SettlementDaily expected);
 }

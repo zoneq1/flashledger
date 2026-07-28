@@ -206,6 +206,10 @@ export const api = {
         return request('/verify', { method: 'POST', body: payload });
     },
 
+    revokeVerify(orderId) {
+        return request(`/verify/${encodeURIComponent(orderId)}/revoke`, { method: 'POST' });
+    },
+
     getMerchantVouchers() {
         return request('/merchant/voucher/list');
     },

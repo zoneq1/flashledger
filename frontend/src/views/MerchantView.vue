@@ -42,6 +42,7 @@ const total = ref(0);
 const flowLoading = ref(false);
 const flowForbidden = ref(false);
 const flowError = ref('');
+const flowRevoking = ref(null);
 
 const totalPages = computed(() => Math.max(1, Math.ceil(Number(total.value || 0) / size)));
 const shopName = computed(() => {
@@ -211,6 +212,28 @@ function goPage(next) {
     }
     page.value = next;
     loadFlow();
+}
+
+async function revokeFlow(item) {
+    const ok = await askConfirm({
+        title: '撤销核销',
+        message: `确认撤销订单 #${item.orderId} 的核销？订单将退回已支付；若所属日结已确认则不允许撤销。`,
+        confirmText: '确认撤销',
+        tone: 'danger'
+    });
+    if (!ok) {
+        return;
+    }
+    flowRevoking.value = item.orderId;
+    try {
+        await api.revokeVerify(item.orderId);
+        notify('已撤销核销', 'success');
+        await Promise.all([loadDaily(), loadFlow()]);
+    } catch (err) {
+        notify(err.message || '撤销核销失败', 'error');
+    } finally {
+        flowRevoking.value = null;
+    }
 }
 
 watch(status, () => {
@@ -609,6 +632,7 @@ onMounted(async () => {
                     <span>支付时间</span>
                     <span>核销时间</span>
                     <span>退款时间</span>
+                    <span>操作</span>
                 </div>
                 <div v-if="flowLoading" class="flow-row flow-empty">加载中…</div>
                 <div v-else-if="!flow.length" class="flow-row flow-empty">暂无流水</div>
@@ -628,6 +652,14 @@ onMounted(async () => {
                         <span class="num">{{ item.payTime || '—' }}</span>
                         <span class="num">{{ item.useTime || '—' }}</span>
                         <span class="num">{{ item.refundTime || '—' }}</span>
+                        <span>
+                            <button v-if="Number(item.status) === 3" class="btn btn-quiet btn-small"
+                                    type="button" :disabled="flowRevoking === item.orderId"
+                                    @click="revokeFlow(item)">
+                                {{ flowRevoking === item.orderId ? '撤销中…' : '撤销核销' }}
+                            </button>
+                            <span v-else>—</span>
+                        </span>
                     </div>
                 </template>
             </div>
@@ -1088,7 +1120,7 @@ onMounted(async () => {
 
 .flow-row {
     display: grid;
-    grid-template-columns: minmax(150px, 1.6fr) 80px 76px repeat(4, minmax(110px, 1fr));
+    grid-template-columns: minmax(150px, 1.6fr) 80px 76px repeat(4, minmax(110px, 1fr)) 88px;
     gap: 12px;
     align-items: center;
     padding: 10px 0;

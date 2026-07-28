@@ -390,6 +390,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 1→2 | 支付回调 | `UPDATE ... SET status=2, pay_time=now WHERE id=? AND status=1`，`affected=0` 则幂等返回 |
 | 1→4 | 延时消息（30min） | `... WHERE id=? AND status=1`（30min 由延时消息保证；扫描兜底另按 `create_time < now-35m`） |
 | 2→3 | 核销 | `... WHERE id=? AND status=2`，配合券码 SETNX |
+| 3→2 | 撤销核销 | `... SET status=2, use_time=NULL WHERE id=? AND status=3`；同事务锁所属日结行，日结已确认拒绝 40903，草稿重算 |
 | 2/3→5 | 退款申请 | `... WHERE id=? AND status IN (2,3)` |
 | 5→6 | 退款成功 | `... WHERE id=? AND status=5`，同事务写退款单终态 |
 | 5→2/3 | **仅人工确认放弃退款**（不是失败自动回滚） | `... WHERE id=? AND status=5`，同事务写审计日志（操作人、原因、时间）；退款单置 `status=2` 并记录放弃原因，不再自动重试 |
@@ -462,10 +463,11 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 40 | GET | `/api/v1/admin/withdrawal/page?shopId=&status=&page=&size=` | 管理端提现申请分页（仅管理员） | 是 |
 | 41 | POST | `/api/v1/admin/withdrawal/{id}/approve` | 管理员审核通过（视为已打款；幂等） | 是（状态 CAS + 钱包锁） |
 | 42 | POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员审核驳回（body `{reason}`；金额退回可用余额；幂等） | 是（状态 CAS + 钱包锁） |
+| 43 | POST | `/api/v1/verify/{orderId}/revoke` | 撤销核销（仅管理员或绑定该店的商户；仅 `status=3` 可撤销；所属日结已确认返回 40903） | 是（状态 CAS 3→2 + 日结行锁） |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
-登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺、查看全平台订单（只读）并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
+登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺、查看全平台订单（只读）、撤销核销并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
 
 ### 5.3 关键接口详设
 
@@ -786,6 +788,17 @@ Redis 预扣通过、DB 库存已空，是库存漂移/超卖信号。**不重�
 - `verify.lua` 挡住"并发重复核销"的绝大部分；DB CAS 是最终裁决；两者不一致时**以 DB 为准**并删除 Redis 预占键。
 - 券码不可枚举：HMAC + 12 位 Base32（约 60 bit），且核销按商户维度限流。
 
+撤销核销请求：
+```
+1) 仅管理员或绑定该店的商户；订单不存在 40400，非 status=3 返回 40903
+2) 事务内锁所属日结行（shop_id + use_time 日期）：
+     status=1（已确认）→ 40903，不允许撤销
+     UPDATE tb_voucher_order SET status=2, use_time=NULL WHERE id=? AND status=3
+     affected=1 且存在草稿 → 按同口径重建该日草稿；无草稿无需重建
+3) 提交后删除 Redis 预占 key（删除失败仅记日志，不阻断撤销）
+```
+撤销只允许日结草稿阶段操作；已确认日结锁定后不追溯冲正，避免钱包已入账后出现负向调整。
+
 ### 6.4 退款（本地消息表 + 幂等 + 回补）
 
 > **W2-K 演示口径**：当前只做已支付订单的同步退款，`2 → 6` 直接落库并回补库存（不写 `tb_refund_order`、不发 MQ）；退款失败重试与 `2→5→6` 的完整流程按本节在 W4 补齐。
@@ -875,7 +888,8 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 | 口径 | `used_amount` = `use_time` 落在 D 日且 `status=3` 的 `tb_voucher_order.amount` 之和；`refund_amount` = 原订单**已核销过**且在 D 日 `refund_time` 的 `tb_voucher_order.amount` 之和；`net = used - refund`；`platform_fee = ROUND(net × 店铺佣金率, 2)`；`merchant_amount = net - platform_fee` |
 | 幂等 | `uk_shop_date` + `INSERT ... ON DUPLICATE KEY UPDATE` 覆盖写，重算不累加；只覆盖草稿行，已确认行不被重算覆盖；重算同步刷新佣金率快照与两项金额 |
 | 对账 | 日结单金额与费率快照必须等于"同口径 SQL 重算值"；草稿不一致 → 刷新草稿 + 告警 + 拒绝确认（40903）；已确认行不一致 → 仅告警 + 拒绝再次确认，不覆盖已确认数据（包括费率快照） |
-| 确认 | `POST /api/v1/settlement/{id}/confirm`（仅管理员）：确认前同口径重算，一致则 CAS `status 0→1` 锁定，重复确认幂等返回 |
+| 确认 | `POST /api/v1/settlement/{id}/confirm`（仅管理员）：确认前同口径重算，一致则 CAS `status 0→1` 且笔数/金额/费率快照全量比对，重复确认幂等返回；确认与撤销核销并发时 CAS 失败返回 40903 由客户端重试 |
+| 核销撤销 | 撤销核销只允许在日结草稿阶段；同事务锁日结行并重建草稿，已确认日结返回 40903 |
 | 边界 | **已支付未核销就退款（2→5→6）不计入 used，也不计入 refund**——钱没到商户手上，计进去会把结账单算成负数；净额为负时平台服务费同样为负、商户应结可大于净额（公式不做截断）；佣金率范围 0~1 |
 | 状态 | 0 草稿（重算产出）→ 1 已确认（锁定，之后重算不再覆盖） |
 | 流水 | `GET /api/v1/settlement/orders`：直接读 `tb_voucher_order JOIN tb_voucher`，按 `v.shop_id` 过滤，可选日期按 `create_time` 落在自然日 `[start, end)`，可选 `status`，`create_time DESC, id DESC` 分页（size 默认 20、上限 100）；管理员或绑定该店的商户可读 |

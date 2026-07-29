@@ -84,6 +84,12 @@ flashledger:
     expire:
       interval-ms: 60000
       initial-delay-ms: 30000
+  refund:
+    # 已支付未核销券过期自动退款扫描
+    expire-scan:
+      interval-ms: 60000
+      initial-delay-ms: 30000
+      batch-limit: 200
   seckill:
     # 订单消费线程数
     consumer-threads: 20

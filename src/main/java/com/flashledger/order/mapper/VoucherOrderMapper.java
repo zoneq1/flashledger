@@ -81,6 +81,26 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
                                   @Param("targetStatus") int targetStatus);
 
     /**
+     * 扫描已支付未核销且券已过期的订单，跳过已有退款单的订单。
+     * 普通券与秒杀券统一以 tb_voucher.end_time 判定过期。
+     */
+    @Select("SELECT o.id FROM tb_voucher_order o "
+            + "JOIN tb_voucher v ON v.id = o.voucher_id "
+            + "LEFT JOIN tb_refund_order r ON r.order_id = o.id "
+            + "WHERE o.status = 2 AND v.end_time <= #{now} AND r.id IS NULL "
+            + "ORDER BY o.id LIMIT #{limit}")
+    List<Long> selectExpiredPaidOrderIds(@Param("now") LocalDateTime now,
+                                         @Param("limit") int limit);
+
+    /**
+     * 过期券自动退款：仅把已支付订单改为退款中，与核销、人工退款并发时由该 CAS 裁决。
+     */
+    @Update("UPDATE tb_voucher_order SET status = 5 "
+            + "WHERE id = #{orderId} AND user_id = #{userId} AND status = 2")
+    int markExpiredRefunding(@Param("orderId") Long orderId,
+                             @Param("userId") Long userId);
+
+    /**
      * 扫描超时未支付订单，走 idx_status_create。
      */
     @Select("SELECT id FROM tb_voucher_order WHERE status = 1 AND create_time < #{before} "

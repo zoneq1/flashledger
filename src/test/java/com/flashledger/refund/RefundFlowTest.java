@@ -218,6 +218,63 @@ class RefundFlowTest {
     }
 
     @Test
+    void systemRefundPaidExpiredOrderCreatesRefund() {
+        when(orderMapper.selectById(9004L)).thenReturn(order(9004L, 10L, 1L, 2));
+        when(refundOrderMapper.selectByOrderId(9004L)).thenReturn(null);
+        when(idWorker.nextId()).thenReturn(5004L);
+        when(orderMapper.markExpiredRefunding(9004L, 10L)).thenReturn(1);
+
+        RefundCreateVO vo = refundService.refundBySystem(9004L, "券已过期自动退款");
+
+        assertEquals(5004L, vo.refundId());
+        assertEquals("PROCESSING", vo.status());
+        verify(refundOrderMapper).insert(any(RefundOrder.class));
+        verify(orderMapper).markExpiredRefunding(9004L, 10L);
+        verify(orderMapper, never()).markRefunding(anyLong(), anyLong());
+        ArgumentCaptor<Object> messageCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(outboxService).save(eq("REFUND"), eq("5004"), messageCaptor.capture());
+        assertEquals("券已过期自动退款", ((RefundMessage) messageCaptor.getValue()).reason());
+    }
+
+    @Test
+    void systemRefundRejectsUsedOrder() {
+        when(orderMapper.selectById(9005L)).thenReturn(order(9005L, 10L, 1L, 3));
+        when(refundOrderMapper.selectByOrderId(9005L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> refundService.refundBySystem(9005L, null));
+
+        assertEquals(ResultCode.STATUS_NOT_ALLOWED, ex.getResultCode());
+        verify(refundOrderMapper, never()).insert(any(RefundOrder.class));
+        verifyNoInteractions(outboxService, idWorker);
+    }
+
+    @Test
+    void systemRefundCasFailureRejects() {
+        when(orderMapper.selectById(9006L)).thenReturn(order(9006L, 10L, 1L, 2));
+        when(refundOrderMapper.selectByOrderId(9006L)).thenReturn(null);
+        when(idWorker.nextId()).thenReturn(5006L);
+        when(orderMapper.markExpiredRefunding(9006L, 10L)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class, () -> refundService.refundBySystem(9006L, null));
+
+        assertEquals(ResultCode.STATUS_NOT_ALLOWED, ex.getResultCode());
+        verify(outboxService, never()).save(anyString(), anyString(), any());
+    }
+
+    @Test
+    void systemRefundExistingFailedReturnsProcessing() {
+        when(orderMapper.selectById(9007L)).thenReturn(order(9007L, 10L, 1L, 2));
+        when(refundOrderMapper.selectByOrderId(9007L)).thenReturn(refund(5007L, 9007L, 2, 0));
+
+        RefundCreateVO vo = refundService.refundBySystem(9007L, null);
+
+        assertEquals(5007L, vo.refundId());
+        assertEquals("PROCESSING", vo.status());
+        verify(refundOrderMapper, never()).insert(any(RefundOrder.class));
+        verifyNoInteractions(idWorker, outboxService);
+    }
+
+    @Test
     void executeOrdinaryRefundRestoresStock() {
         RefundMessage message = message(5001L, 9003L, 10L, 5L);
         when(refundOrderMapper.selectById(5001L)).thenReturn(refund(5001L, 9003L, 0, 0));

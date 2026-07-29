@@ -17,6 +17,9 @@ public record AdminOrderVO(
         String createTime,
         String payTime,
         String useTime,
-        String refundTime
+        String refundTime,
+        String refundId,
+        Integer refundStatus,
+        String refundReason
 ) {
 }

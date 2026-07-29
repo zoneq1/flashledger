@@ -285,6 +285,13 @@ export const api = {
         return request(`/admin/order/page?${params.toString()}`);
     },
 
+    abandonRefund(orderId, reason) {
+        return request(`/admin/refund/${encodeURIComponent(orderId)}/abandon`, {
+            method: 'POST',
+            body: { reason }
+        });
+    },
+
     joinWaitlist(voucherId) {
         return request(`/seckill/${encodeURIComponent(voucherId)}/waitlist`, { method: 'POST' });
     },

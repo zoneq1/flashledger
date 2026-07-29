@@ -71,7 +71,10 @@ public class AdminOrderService {
                     format(row.getCreateTime()),
                     format(row.getPayTime()),
                     format(row.getUseTime()),
-                    format(row.getRefundTime())));
+                    format(row.getRefundTime()),
+                    row.getRefundId() == null ? null : String.valueOf(row.getRefundId()),
+                    row.getRefundStatus(),
+                    row.getRefundReason()));
         }
         return new AdminOrderPageVO(records, page.getTotal(), safePage, safeSize);
     }

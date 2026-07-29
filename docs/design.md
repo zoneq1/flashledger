@@ -207,6 +207,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | `tb_seckill_voucher` | V1 | 加 `init_stock`、`sold`（DB 侧已售计数） |
 | `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`buyer_key` + `uk_seckill_buyer`（秒杀券每人永久一单，普通券为 NULL）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
 | `tb_refund_order` | V1 | 退款单，`uk_order` 防重复退款 |
+| `tb_refund_abandon_audit` | 退款放弃卡 | 退款失败人工放弃审计，只追加；`idx_order_time(order_id, create_time)`、`idx_refund(refund_id)`；记录操作人、原因、时间与恢复状态 |
 | `tb_local_message` | V1 | 事务性 outbox，`uk_biz` 防重复入表 |
 | `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
 | `tb_reconcile_snapshot` | W2-G 卡 | 对账快照与差异，`idx_voucher_time` |
@@ -228,7 +229,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）；W6-G 追加 `V14__add_voucher_waitlist.sql`（`tb_voucher_waitlist`）；商户钱包追加 `V15__add_merchant_wallet.sql`（`tb_merchant_wallet`、`tb_wallet_ledger`、`tb_withdrawal`）。迁移测试断言 `flyway_schema_history` 为 15 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）；W6-G 追加 `V14__add_voucher_waitlist.sql`（`tb_voucher_waitlist`）；商户钱包追加 `V15__add_merchant_wallet.sql`（`tb_merchant_wallet`、`tb_wallet_ledger`、`tb_withdrawal`）；退款失败人工放弃追加 `V16__add_refund_abandon_audit.sql`（`tb_refund_abandon_audit`）。迁移测试断言 `flyway_schema_history` 为 16 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -393,7 +394,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 3→2 | 撤销核销 | `... SET status=2, use_time=NULL WHERE id=? AND status=3`；同事务锁所属日结行，日结已确认拒绝 40903，草稿重算 |
 | 2/3→5 | 退款申请 | `... WHERE id=? AND status IN (2,3)` |
 | 5→6 | 退款成功 | `... WHERE id=? AND status=5`，同事务写退款单终态 |
-| 5→2/3 | **仅人工确认放弃退款**（不是失败自动回滚） | `... WHERE id=? AND status=5`，同事务写审计日志（操作人、原因、时间）；退款单置 `status=2` 并记录放弃原因，不再自动重试 |
+| 5→2/3 | **仅人工确认放弃退款**（不是失败自动回滚） | `... WHERE id=? AND status=5`；仅退款单 `status=2` 且 `stock_backed=0` 可执行，同事务写 `tb_refund_abandon_audit`（操作人、原因、时间、恢复状态）；退款单保持 `status=2` 并覆写放弃原因与 `finish_time`，不再自动重试；恢复为 3 时按核销撤销同口径重算当日草稿（已确认日结不覆盖） |
 
 **所有迁移都写成单条带状态条件的 UPDATE，以 `affected rows` 判定是否抢占成功**——不依赖分布式锁，天然并发安全。
 
@@ -464,10 +465,11 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 41 | POST | `/api/v1/admin/withdrawal/{id}/approve` | 管理员审核通过（视为已打款；幂等） | 是（状态 CAS + 钱包锁） |
 | 42 | POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员审核驳回（body `{reason}`；金额退回可用余额；幂等） | 是（状态 CAS + 钱包锁） |
 | 43 | POST | `/api/v1/verify/{orderId}/revoke` | 撤销核销（仅管理员或绑定该店的商户；仅 `status=3` 可撤销；所属日结已确认返回 40903） | 是（状态 CAS 3→2 + 日结行锁） |
+| 44 | POST | `/api/v1/admin/refund/{orderId}/abandon` | 管理员人工放弃退款失败订单（body `{reason}`，必填且最多 255 字；仅订单 `status=5` 且退款单 `status=2`、`stock_backed=0`；订单恢复 2/3 并写审计；重复放弃幂等） | 是（订单 CAS 5→2/3 + 退款单 CAS + 审计同事务；恢复 3 时重算草稿） |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
-登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺、查看全平台订单（只读）、撤销核销并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
+登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺、查看全平台订单、撤销核销、人工放弃退款失败订单并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
 
 ### 5.3 关键接口详设
 

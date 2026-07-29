@@ -66,14 +66,16 @@ class FlywayMigrationTest {
                 "tb_merchant_wallet",
                 "tb_wallet_ledger",
                 "tb_withdrawal",
+                "tb_refund_abandon_audit",
                 "flyway_schema_history");
-        assertThat(tables).hasSize(14);
+        assertThat(tables).hasSize(15);
 
         Integer migrations = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
         // V1..V9 商户日结单 + V10 商户角色与店铺绑定 + V11 商户启停与一店一商户 + V12 平台抽佣
         // + V13 秒杀永久一人一单（buyer_key） + V14 秒杀候补队列 + V15 商户钱包与提现
-        assertThat(migrations).isEqualTo(15);
+        // + V16 退款失败人工放弃审计
+        assertThat(migrations).isEqualTo(16);
     }
 
     @Test
@@ -101,6 +103,9 @@ class FlywayMigrationTest {
         assertThat(columns("tb_withdrawal")).contains(
                 "id", "shop_id", "merchant_user_id", "amount", "status",
                 "apply_time", "audit_time", "auditor_id", "reject_reason");
+        assertThat(columns("tb_refund_abandon_audit")).contains(
+                "id", "order_id", "refund_id", "operator_id", "reason",
+                "restored_status", "create_time");
         assertThat(columns("tb_user")).contains("role", "shop_id", "status");
         Integer shopRate = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM tb_shop WHERE commission_rate = 0.0500", Integer.class);
@@ -143,6 +148,7 @@ class FlywayMigrationTest {
         assertThat(indexes("tb_voucher_waitlist")).contains("uk_voucher_user", "idx_status_create");
         assertThat(indexes("tb_wallet_ledger")).contains("uk_wallet_biz", "idx_shop_created");
         assertThat(indexes("tb_withdrawal")).contains("idx_shop_status", "idx_status_apply");
+        assertThat(indexes("tb_refund_abandon_audit")).contains("idx_order_time", "idx_refund");
     }
 
     @Test
@@ -156,8 +162,8 @@ class FlywayMigrationTest {
                         + "WHERE table_schema = DATABASE() AND table_name LIKE 'tb_%'",
                 String.class);
 
-        assertThat(engines).hasSize(13).containsOnly("InnoDB");
-        assertThat(collations).hasSize(13).containsOnly("utf8mb4_0900_ai_ci");
+        assertThat(engines).hasSize(14).containsOnly("InnoDB");
+        assertThat(collations).hasSize(14).containsOnly("utf8mb4_0900_ai_ci");
     }
 
     @Test

@@ -43,6 +43,16 @@ public interface RefundOrderMapper extends BaseMapper<RefundOrder> {
                    @Param("finishTime") LocalDateTime finishTime);
 
     /**
+     * 人工放弃退款：仅失败待人工且未回补的退款单可以记录放弃原因与完成时间。
+     */
+    @Update("UPDATE tb_refund_order "
+            + "SET reason = #{reason}, finish_time = #{finishTime} "
+            + "WHERE id = #{id} AND status = 2 AND stock_backed = 0")
+    int markAbandoned(@Param("id") Long id,
+                      @Param("reason") String reason,
+                      @Param("finishTime") LocalDateTime finishTime);
+
+    /**
      * 消费失败等待 MQ 重投时累计重试次数。
      */
     @Update("UPDATE tb_refund_order SET retry_count = retry_count + 1 "

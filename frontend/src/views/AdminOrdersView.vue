@@ -12,6 +12,11 @@ const STATUS = {
     5: '退款中',
     6: '已退款'
 };
+const REFUND_STATUS = {
+    0: '待执行',
+    1: '已成功',
+    2: '失败待人工'
+};
 const SIZE = 10;
 
 const shops = ref([]);
@@ -24,11 +29,20 @@ const total = ref(0);
 const loading = ref(false);
 const error = ref('');
 const revoking = ref(null);
+const abandoning = ref(null);
 const totalPages = computed(() => Math.max(1, Math.ceil(Number(total.value || 0) / SIZE)));
 let requestSeq = 0;
 
 function statusLabel(value) {
     return STATUS[value] || '未知';
+}
+
+function refundStatusLabel(value) {
+    return REFUND_STATUS[value] || '未知';
+}
+
+function canAbandon(item) {
+    return Number(item.status) === 5 && Number(item.refundStatus) === 2;
 }
 
 function isUsed(value) {
@@ -58,7 +72,7 @@ async function loadOrders() {
         if (seq !== requestSeq) {
             return;
         }
-        records.value = data?.records || [];
+        records.value = (data?.records || []).map((item) => ({ ...item, abandonReasonDraft: '' }));
         total.value = Number(data?.total || 0);
     } catch (err) {
         if (seq !== requestSeq) {
@@ -93,6 +107,33 @@ function goPage(next) {
     }
     page.value = next;
     loadOrders();
+}
+
+async function abandon(item) {
+    const reason = String(item.abandonReasonDraft || '').trim();
+    if (!reason) {
+        notify('请填写放弃退款原因', 'error');
+        return;
+    }
+    const ok = await askConfirm({
+        title: '放弃退款',
+        message: `确认放弃订单 #${item.orderId} 的退款？订单将退回已支付或已核销，退款单保留失败待人工记录且不再自动重试。`,
+        confirmText: '确认放弃',
+        tone: 'danger'
+    });
+    if (!ok) {
+        return;
+    }
+    abandoning.value = item.orderId;
+    try {
+        await api.abandonRefund(item.orderId, reason);
+        notify('已放弃退款', 'success');
+        await loadOrders();
+    } catch (err) {
+        notify(err.message || '放弃退款失败', 'error');
+    } finally {
+        abandoning.value = null;
+    }
 }
 
 async function revoke(item) {
@@ -130,7 +171,7 @@ onMounted(() => {
                 <p class="kicker">ADMIN ORDERS / 02</p>
                 <h1>全平台订单，<br><em>一页看清。</em></h1>
                 <p class="lede">
-                    按店铺、状态与下单日期筛选全平台订单，支持对已核销订单撤销核销；所属日结单已确认时不可撤销。
+                    按店铺、状态与下单日期筛选全平台订单，支持对已核销订单撤销核销、对退款失败订单人工放弃退款；所属日结单已确认时不可撤销核销。
                 </p>
             </div>
             <div class="orders-badge">
@@ -205,10 +246,21 @@ onMounted(() => {
                     <div class="order-cell">
                         <small>核销 {{ dateTime(item.useTime) }}</small>
                         <small>退款 {{ dateTime(item.refundTime) }}</small>
+                        <small v-if="item.refundStatus !== null && item.refundStatus !== undefined">
+                            退款单 {{ refundStatusLabel(item.refundStatus) }}<template v-if="item.refundReason"> · {{ item.refundReason }}</template>
+                        </small>
                         <button v-if="Number(item.status) === 3" class="btn btn-ghost btn-small order-revoke"
                                 type="button" :disabled="revoking === item.orderId" @click="revoke(item)">
                             {{ revoking === item.orderId ? '撤销中…' : '撤销核销' }}
                         </button>
+                        <div v-if="canAbandon(item)" class="order-abandon">
+                            <input v-model="item.abandonReasonDraft" type="text" maxlength="255"
+                                   placeholder="放弃原因" :disabled="abandoning === item.orderId">
+                            <button class="btn btn-ghost btn-small" type="button"
+                                    :disabled="abandoning === item.orderId" @click="abandon(item)">
+                                {{ abandoning === item.orderId ? '放弃中…' : '放弃退款' }}
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -344,10 +396,10 @@ onMounted(() => {
     display: grid;
     grid-template-columns:
         minmax(190px, 2fr) minmax(110px, 1.2fr) minmax(106px, 1fr) 80px 86px
-        minmax(130px, 1.1fr) minmax(130px, 1.1fr) minmax(130px, 1.1fr);
+        minmax(130px, 1.1fr) minmax(130px, 1.1fr) minmax(190px, 1.4fr);
     align-items: center;
     gap: 12px;
-    min-width: 1100px;
+    min-width: 1160px;
     padding: 11px 0;
     border-bottom: 1px solid var(--line);
     color: var(--ink-2);
@@ -382,6 +434,24 @@ onMounted(() => {
 .order-revoke {
     align-self: flex-start;
     margin-top: 2px;
+}
+
+.order-abandon {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.order-abandon input {
+    width: 100px;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11px;
 }
 
 .order-empty {

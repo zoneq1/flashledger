@@ -73,6 +73,14 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
                      @Param("refundTime") LocalDateTime refundTime);
 
     /**
+     * 退款失败人工放弃：仅把退款中的订单恢复为已支付或已核销（保留 use_time/verify_code）。
+     */
+    @Update("UPDATE tb_voucher_order SET status = #{targetStatus} "
+            + "WHERE id = #{orderId} AND status = 5")
+    int restoreAfterRefundAbandon(@Param("orderId") Long orderId,
+                                  @Param("targetStatus") int targetStatus);
+
+    /**
      * 扫描超时未支付订单，走 idx_status_create。
      */
     @Select("SELECT id FROM tb_voucher_order WHERE status = 1 AND create_time < #{before} "
@@ -107,10 +115,12 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
             + "SELECT v.shop_id AS shopId, s.name AS shopName, o.user_id AS userId, "
             + "o.id AS orderId, v.title AS voucherTitle, o.amount AS amount, o.status AS status, "
             + "o.create_time AS createTime, o.pay_time AS payTime, "
-            + "o.use_time AS useTime, o.refund_time AS refundTime "
+            + "o.use_time AS useTime, o.refund_time AS refundTime, "
+            + "r.id AS refundId, r.status AS refundStatus, r.reason AS refundReason "
             + "FROM tb_voucher_order o "
             + "JOIN tb_voucher v ON v.id = o.voucher_id "
             + "JOIN tb_shop s ON s.id = v.shop_id "
+            + "LEFT JOIN tb_refund_order r ON r.order_id = o.id "
             + "WHERE o.status &lt;&gt; 0 "
             + "<if test='shopId != null'>AND v.shop_id = #{shopId} </if>"
             + "<if test='status != null'>AND o.status = #{status} </if>"

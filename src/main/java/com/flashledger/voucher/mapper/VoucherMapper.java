@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.flashledger.voucher.domain.Voucher;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
@@ -13,6 +14,12 @@ import java.time.LocalDateTime;
  */
 @Mapper
 public interface VoucherMapper extends BaseMapper<Voucher> {
+
+    /**
+     * 按券 id 查询所属店铺 id，用于日结草稿重算等场景。
+     */
+    @Select("SELECT shop_id FROM tb_voucher WHERE id = #{voucherId}")
+    Long selectShopIdByVoucherId(@Param("voucherId") Long voucherId);
 
     /**
      * 冻结活动：对账发现 diff &lt; 0 时置 status=0，只人工解冻。

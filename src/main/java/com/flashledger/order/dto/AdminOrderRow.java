@@ -19,6 +19,9 @@ public class AdminOrderRow {
     private LocalDateTime payTime;
     private LocalDateTime useTime;
     private LocalDateTime refundTime;
+    private Long refundId;
+    private Integer refundStatus;
+    private String refundReason;
 
     public Long getShopId() {
         return shopId;
@@ -106,5 +109,29 @@ public class AdminOrderRow {
 
     public void setRefundTime(LocalDateTime refundTime) {
         this.refundTime = refundTime;
+    }
+
+    public Long getRefundId() {
+        return refundId;
+    }
+
+    public void setRefundId(Long refundId) {
+        this.refundId = refundId;
+    }
+
+    public Integer getRefundStatus() {
+        return refundStatus;
+    }
+
+    public void setRefundStatus(Integer refundStatus) {
+        this.refundStatus = refundStatus;
+    }
+
+    public String getRefundReason() {
+        return refundReason;
+    }
+
+    public void setRefundReason(String refundReason) {
+        this.refundReason = refundReason;
     }
 }

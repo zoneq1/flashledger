@@ -19,7 +19,7 @@
    ▼
 Spring Boot :8080 ── Controller → Service → Mapper → MySQL 8
    │                     │
-   │                     ├─ Redis 7：Lua 预扣库存、在途占位、token、限流
+   │                     ├─ Redis 7：Lua 预扣库存、在途占位、会话/JWT 刷新、限流
    │                     ├─ 本地消息表 + OutboxPublisher → RocketMQ
    │                     └─ 定时任务：超时扫描、对账快照、日结重算
    ▼
@@ -43,8 +43,7 @@ RocketMQ 5.x
 ```
 src/main/java/com/flashledger/
   common/      通用返回、异常、结果码
-  auth/        登录与 token
-  user/        用户
+  user/        用户、登录、JWT/Refresh Token 与鉴权
   shop/        店铺
   voucher/     券与秒杀库存
   order/       订单、支付、取消、退款、下单消息
@@ -54,7 +53,7 @@ src/main/java/com/flashledger/
   reconcile/   库存对账与快照
   infra/       Redis、MQ、本地消息表、拦截器、指标、定时任务
 src/main/resources/
-  db/migration/     Flyway 迁移（V1–V16）
+  db/migration/     Flyway 迁移（V1–V17）
   lua/              Redis 原子脚本
 frontend/           Vue 3 演示前端（Vite 构建到 static/）
 deploy/             docker-compose、broker.conf、Nginx edge 配置、.env.example
@@ -103,7 +102,7 @@ mvn spring-boot:run
 
 ## 演示账号
 
-演示环境固定登录验证码为 `123456`（配置项 `flashledger.auth.login-code`）。
+演示环境固定登录验证码为 `123456`（配置项 `flashledger.auth.login-code`）。登录返回 15 分钟 Access JWT 与 7 天 Refresh Token（管理员 1 天）；同手机号连续 5 次验证码错误锁定 15 分钟，同 IP 每分钟最多 60 次登录请求（超限 42900），登录/刷新/登出写入 `tb_auth_audit_log`。生产环境请通过 `FLASHLEDGER_JWT_SECRET` 覆盖演示密钥。
 
 | 手机号 | 角色 | 用途 |
 | --- | --- | --- |
@@ -115,7 +114,9 @@ mvn spring-boot:run
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/auth/login` | 手机号 + 验证码登录 |
+| POST | `/api/v1/auth/login` | 手机号 + 验证码登录（返回 access token、refresh token、expiresIn） |
+| POST | `/api/v1/auth/refresh` | 用一次性 refresh token 轮换新的 access/refresh token（免登录；重放旧 refresh 撤销整会话） |
+| POST | `/api/v1/auth/logout` | 登出并撤销当前会话（需有效 access token） |
 | GET | `/api/v1/shop/list` | 店铺列表 |
 | GET | `/api/v1/voucher/list` | 券列表（`shopId`），仅返回上架且未过期的券 |
 | GET | `/api/v1/voucher/{id}` | 券详情 |
@@ -155,7 +156,7 @@ mvn spring-boot:run
 | POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员驳回提现（`reason`，金额退回可用余额） |
 | POST | `/api/v1/admin/refund/{orderId}/abandon` | 管理员人工放弃退款失败订单（`reason` 必填；订单恢复 2/3，退款单保留失败待人工并写审计；重复放弃幂等） |
 
-登录后请求头带 `Authorization: <token>`；写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异；管理员可查询全平台订单（只读）；管理员与商户账号均不能购买任何券（下单、秒杀、支付返回 40300），但可查看、取消、退款已有订单。秒杀券到达结束时间后由定时任务置为过期（每 60 秒，可用 `flashledger.voucher.expire.*` 配置）并自动从首页隐藏；商户或管理员可修改过期券的结束时间后重新上架。核销后可在所属日结确认前撤销核销，订单退回已支付并重建当日草稿；日结已确认则返回 40903。退款失败待管理员处理的订单（退款单 `status=2`）可在后台订单页填写原因后人工放弃：订单恢复为已支付或已核销（恢复已核销时重建当日草稿、已确认日结不覆盖），退款单保持失败待人工并记录放弃原因，不补库存、不再重试。已支付未核销的订单在券过期后由定时任务（默认每 60 秒，可用 `flashledger.refund.expire-scan.*` 配置）自动发起退款，进入 `2→5→6`；已有退款单的订单跳过。前端按角色展示导航：普通用户（首页、我的订单）、商户（首页、商户工作台、本店核销）、管理员（首页、订单管理、核销、后台）。
+登录后请求头带 `Authorization: <access token>`（兼容 `Bearer` 前缀）；access token 有效期 15 分钟，过期后用 `POST /api/v1/auth/refresh` 换取新 access token 与新 refresh token，旧 refresh token 再次使用会撤销整个会话并返回 40100；登出撤销当前会话。写下单类接口可带 `X-Request-Id` 做幂等。一个店铺只能绑定一个商户账号；商户只能操作绑定店铺的券与对账差异；管理员可查询全平台订单（只读）；管理员与商户账号均不能购买任何券（下单、秒杀、支付返回 40300），但可查看、取消、退款已有订单。秒杀券到达结束时间后由定时任务置为过期（每 60 秒，可用 `flashledger.voucher.expire.*` 配置）并自动从首页隐藏；商户或管理员可修改过期券的结束时间后重新上架。核销后可在所属日结确认前撤销核销，订单退回已支付并重建当日草稿；日结已确认则返回 40903。退款失败待管理员处理的订单（退款单 `status=2`）可在后台订单页填写原因后人工放弃：订单恢复为已支付或已核销（恢复已核销时重建当日草稿、已确认日结不覆盖），退款单保持失败待人工并记录放弃原因，不补库存、不再重试。已支付未核销的订单在券过期后由定时任务（默认每 60 秒，可用 `flashledger.refund.expire-scan.*` 配置）自动发起退款，进入 `2→5→6`；已有退款单的订单跳过。前端按角色展示导航：普通用户（首页、我的订单）、商户（首页、商户工作台、本店核销）、管理员（首页、订单管理、核销、后台）。
 
 ## 测试与验证
 
@@ -167,7 +168,7 @@ mvn -q verify
 mvn -q -Dtest=SettlementServiceTest,OrderActionTest test
 ```
 
-当前基线为 188 个测试全部通过（含迁移校验、日结与平台抽佣、退款与退款失败人工放弃、过期券自动退款、核销与撤销冲正、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购、售罄候补队列、商户钱包与提现审核等）。
+当前基线为 194 个测试全部通过（含迁移校验、日结与平台抽佣、退款与退款失败人工放弃、过期券自动退款、核销与撤销冲正、限流、对账、商户权限、购买限制、券过期自动下架、管理员订单查询、秒杀永久限购、售罄候补队列、商户钱包与提现审核、JWT/Refresh Token 鉴权与登录防护等）。
 
 ## 预检、一键验收与 CI
 
@@ -195,4 +196,4 @@ bash scripts/e2e.sh
 
 - 本机压测（W3-D 校准后，500 线程，ramp=2，Tomcat 600，Hikari 40）：C0/C1/C2 约 4,494 / 4,919 / 4,594 QPS，连接异常为 0；5k QPS 目标受同机 JMeter + Broker + App 资源竞争影响，未达成。完整数据见 [docs/benchmark-calibration.md](docs/benchmark-calibration.md) 与 [docs/benchmark-report.md](docs/benchmark-report.md)。
 - 故障注入与恢复演练见 [docs/fault-injection.md](docs/fault-injection.md)。
-- 演示环境使用固定验证码、单节点 Redis/MySQL/MQ；生产化需要替换短信通道、接入鉴权与多副本部署。
+- 演示环境使用固定验证码、单节点 Redis/MySQL/MQ；生产化需要替换短信通道、通过 `FLASHLEDGER_JWT_SECRET` 配置强 JWT 密钥并多副本部署。

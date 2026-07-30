@@ -24,7 +24,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/v1/auth/login");
+                .excludePathPatterns("/api/v1/auth/login", "/api/v1/auth/refresh");
         // 登录之后再做管理员角色校验，避免把 /api/v1/admin/** 整段放行
         registry.addInterceptor(adminInterceptor)
                 .addPathPatterns("/api/v1/admin/**");

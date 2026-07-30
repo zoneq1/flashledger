@@ -35,10 +35,25 @@ flashledger:
     # MQ Admin 指标采样使用的管理端消费组
     mq-admin-group: fl-metrics-admin
   auth:
-    # 登录 token 在 Redis 中的滑动有效期
-    token-ttl-minutes: 30
     # W2-A 演示期固定验证码，后续接短信通道时替换
     login-code: "123456"
+    # JWT 签名密钥，至少 32 字节；生产环境必须通过环境变量覆盖
+    jwt-secret: ${FLASHLEDGER_JWT_SECRET:flashledger-dev-jwt-secret-change-me-32bytes}
+    # Access Token（JWT）有效期
+    access-ttl-minutes: 15
+    # 普通用户 / 管理员 refresh token 有效期
+    refresh-ttl-days: 7
+    admin-refresh-ttl-days: 1
+    # 普通用户 / 管理员会话绝对有效期
+    session-ttl-hours: 12
+    admin-session-ttl-hours: 2
+    # 会话空闲超时，访问或刷新会续期，但不超过绝对有效期
+    idle-timeout-minutes: 30
+    # 同手机号连续验证码错误达到次数后锁定
+    login-max-failures: 5
+    login-lock-minutes: 15
+    # 同 IP 每分钟登录请求上限
+    login-ip-limit-per-minute: 60
   ratelimit:
     # 总开关；管理端还可通过 Redis key 临时关闭
     enabled: true

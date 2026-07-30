@@ -231,30 +231,31 @@ class MerchantCapabilityApiTest {
 
         ResponseEntity<JsonNode> afterCreate = postJson(merchant.token(), "/api/v1/merchant/voucher",
                 createBody(2L, 0, 3, "停用后创建券"));
-        assertEquals(HttpStatus.FORBIDDEN, afterCreate.getStatusCode());
-        assertEquals(40300, afterCreate.getBody().path("code").asInt());
+        assertEquals(HttpStatus.UNAUTHORIZED, afterCreate.getStatusCode());
+        assertEquals(40100, afterCreate.getBody().path("code").asInt());
 
         ResponseEntity<JsonNode> afterList = getJson(merchant.token(), "/api/v1/merchant/voucher/list");
-        assertEquals(HttpStatus.FORBIDDEN, afterList.getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, afterList.getStatusCode());
 
         ResponseEntity<JsonNode> afterDiff = getJson(merchant.token(),
                 "/api/v1/merchant/reconcile/diff?voucherId=3");
-        assertEquals(HttpStatus.FORBIDDEN, afterDiff.getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, afterDiff.getStatusCode());
 
         ResponseEntity<JsonNode> afterDaily = getJson(merchant.token(),
                 "/api/v1/settlement/daily?shopId=2&date=" + LocalDate.now());
-        assertEquals(HttpStatus.FORBIDDEN, afterDaily.getStatusCode());
-        assertEquals(40300, afterDaily.getBody().path("code").asInt());
+        assertEquals(HttpStatus.UNAUTHORIZED, afterDaily.getStatusCode());
+        assertEquals(40100, afterDaily.getBody().path("code").asInt());
 
         ResponseEntity<JsonNode> afterVerify = postJson(merchant.token(), "/api/v1/verify",
                 Map.of("verifyCode", "DISABLED0001", "shopId", 2));
-        assertEquals(HttpStatus.FORBIDDEN, afterVerify.getStatusCode());
-        assertEquals(40300, afterVerify.getBody().path("code").asInt());
+        assertEquals(HttpStatus.UNAUTHORIZED, afterVerify.getStatusCode());
+        assertEquals(40100, afterVerify.getBody().path("code").asInt());
 
         ResponseEntity<JsonNode> enabled = postJson(admin.token(),
                 "/api/v1/admin/merchant/" + merchantId + "/status", Map.of("status", 1));
         assertEquals(HttpStatus.OK, enabled.getStatusCode());
-        ResponseEntity<JsonNode> afterEnable = postJson(merchant.token(), "/api/v1/merchant/voucher",
+        Login merchantAgain = login("13933330001");
+        ResponseEntity<JsonNode> afterEnable = postJson(merchantAgain.token(), "/api/v1/merchant/voucher",
                 createBody(2L, 0, 3, "启用后创建券"));
         assertEquals(HttpStatus.OK, afterEnable.getStatusCode());
     }

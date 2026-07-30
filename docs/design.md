@@ -87,7 +87,7 @@
 | 可靠性 | 消息至少一次；消费幂等；消费者崩溃后 30s 内由 rebalance 接管；单点故障不产生静默丢单 |
 | 性能 | 秒杀接口 P99 目标 ≤ 100ms（服务端），峰值 5k QPS 持续 10s；消费吞吐 ≥ 下单 QPS。**告警阈值取 2× 目标（200ms），是为抖动留余量，不是目标放宽** |
 | 可观测 | 下单/消费/对账三条链路均有指标、日志、告警 |
-| 安全 | 登录态 Redis Token + 双拦截器；越权校验；券码不可枚举；敏感配置外置 |
+| 安全 | 短效 Access JWT（15min）+ 一次性轮换 Refresh Token（服务端仅存哈希，重放撤销会话）+ 双拦截器；登录失败锁定与 IP 限流、鉴权审计；越权校验；券码不可枚举；JWT 密钥等敏感配置外置 |
 | 可运维 | 一键 `docker-compose up` 起 MySQL/Redis/RocketMQ/App |
 
 ---
@@ -150,8 +150,7 @@
 | `settle` | 日结单聚合与对账 | `SettlementService`、`SettlementJob` |
 | `reconcile` | 对账、差异分类、补单 | `ReconcileJob`、`DiffClassifier` |
 | `shop` | 店铺与券列表查询 | `ShopService`、`VoucherQueryService` |
-| `user` | 用户信息查询 | `UserService` |
-| `auth` | 登录、令牌与鉴权 | `AuthService`、`TokenInterceptor` |
+| `user` | 用户信息、登录、令牌、鉴权与审计 | `UserService`、`AuthService`、`TokenService`、`AuthInterceptor` |
 | `common` | `Result`、`ResultCode`、`BizException`、枚举与常量 | — |
 | `infra` | Web 异常与日志、MQ 生产者与消费者基座、Redis/Lua、Outbox 投递、指标、限流 | `GlobalExceptionHandler`、`TraceIdFilter`、`OrderProducer`、`DlqReplayer`、`OrderMetrics`、`RateLimitAspect` |
 
@@ -209,6 +208,7 @@ Schema 由 Flyway 管理，**表结构由版本化迁移脚本统一管理**：W
 | `tb_voucher_order` | V1 | 六态 `status`；`amount`（支付金额快照，元）；`verify_code`；`request_id` + `uk_request_id`；`buyer_key` + `uk_seckill_buyer`（秒杀券每人永久一单，普通券为 NULL）；`idx_user_status_create`、`idx_status_create`、`idx_voucher_status`、`idx_use_time` |
 | `tb_refund_order` | V1 | 退款单，`uk_order` 防重复退款 |
 | `tb_refund_abandon_audit` | 退款放弃卡 | 退款失败人工放弃审计，只追加；`idx_order_time(order_id, create_time)`、`idx_refund(refund_id)`；记录操作人、原因、时间与恢复状态 |
+| `tb_auth_audit_log` | 鉴权加固卡 | 登录/刷新/登出审计，只追加；`idx_user_time(user_id, create_time)`、`idx_action_time(action, create_time)`；记录 `action`、`result`、脱敏手机号、IP、User-Agent、`trace_id`、`detail` |
 | `tb_local_message` | V1 | 事务性 outbox，`uk_biz` 防重复入表 |
 | `tb_settlement_daily` | W3/W4 卡 | 商户日结单，`uk_shop_date`；V12 增 `commission_rate`（费率快照）、`platform_fee`、`merchant_amount` |
 | `tb_reconcile_snapshot` | W2-G 卡 | 对账快照与差异，`idx_voucher_time` |
@@ -230,7 +230,7 @@ DDL 约定（V1 起强制，后续 migration 同样遵守）：
 >
 > W2-A 追加 `V2__demo_data.sql`：2 家店铺、4 张券（ID 1–4，对齐前端 mock）、对应秒杀库存与 1 个演示用户。
 >
-> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）；W6-G 追加 `V14__add_voucher_waitlist.sql`（`tb_voucher_waitlist`）；商户钱包追加 `V15__add_merchant_wallet.sql`（`tb_merchant_wallet`、`tb_wallet_ledger`、`tb_withdrawal`）；退款失败人工放弃追加 `V16__add_refund_abandon_audit.sql`（`tb_refund_abandon_audit`）。迁移测试断言 `flyway_schema_history` 为 16 条。
+> W2-E 追加 `V3__add_user_role.sql`（`tb_user.role`，0 用户 / 1 管理员）与 `V4__fix_admin_role.sql`（修正 V3 误升级的普通用户，并按手机号补管理员）；W2-F 追加 `V5__add_cancel_time.sql`（`tb_voucher_order.cancel_time`）；W2-G 追加 `V6__add_reconcile_snapshot.sql`；W2-I 追加 `V7__allow_reorder_after_cancel.sql`（取消/退款后释放再抢，V13 起被永久限购替代）；W2-J 追加 `V8__add_ordinary_voucher_stock.sql`（`tb_voucher.stock/sold` + 3 张普通券）；W4-C 追加 `V9__add_settlement_daily.sql`（`tb_settlement_daily`）；W5-C 追加 `V10__add_merchant_role_and_binding.sql`（`tb_user.shop_id`、商户角色与演示商户账号）；W6-A 追加 `V11__merchant_account_management.sql`（`tb_user.status` 与 `uk_shop_id`）；平台抽佣追加 `V12__add_commission_settlement.sql`（`tb_shop.commission_rate`、`tb_settlement_daily` 的费率快照/平台服务费/商户应结）；永久限购追加 `V13__permanent_seckill_limit.sql`（`tb_voucher_order.buyer_key`、`uk_seckill_buyer`，回填历史秒杀单并删除 `active_key`/`uk_active_user_voucher`）；W6-G 追加 `V14__add_voucher_waitlist.sql`（`tb_voucher_waitlist`）；商户钱包追加 `V15__add_merchant_wallet.sql`（`tb_merchant_wallet`、`tb_wallet_ledger`、`tb_withdrawal`）；退款失败人工放弃追加 `V16__add_refund_abandon_audit.sql`（`tb_refund_abandon_audit`）；鉴权加固追加 `V17__add_auth_audit_log.sql`（`tb_auth_audit_log`）。迁移测试断言 `flyway_schema_history` 为 17 条。
 
 #### 4.3.2 `tb_voucher_order`（核心事实表）
 
@@ -414,7 +414,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 - 风格：REST + JSON，统一前缀 `/api/v1`。
 - 响应：`{"code":0,"msg":"ok","data":{...},"traceId":"..."}`，HTTP 状态码表达传输层语义，业务码表达领域语义。
-- 鉴权：`Authorization: <token>`（Redis Token，替换原 Session）。
+- 鉴权：`Authorization: <accessToken>`（兼容 `Bearer <accessToken>`）。Access Token 为 15 分钟短效 JWT，同时校验 Redis 会话存在性；刷新与登出见 §5.5。
 - 幂等：秒杀接口靠 `(user_id, voucher_id)` 唯一约束；写操作支持可选 `X-Request-Id`。
 - 分页：`page`（从 1 开始）+ `size`（≤ 100），返回 `total`。
 
@@ -422,7 +422,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 | # | 方法 | 路径 | 说明 | 幂等 |
 |---|---|---|---|---|
-| 1 | POST | `/api/v1/auth/login` | 验证码登录，返回 token | 是 |
+| 1 | POST | `/api/v1/auth/login` | 验证码登录，返回 access token、refresh token、过期秒数与用户信息 | 是 |
 | 2 | GET | `/api/v1/voucher/{id}` | 券详情（缓存读） | 是 |
 | 3 | GET | `/api/v1/voucher/list?shopId=` | 商户券列表 | 是 |
 | 4 | POST | `/api/v1/seckill/{voucherId}` | **秒杀下单** | 是（唯一索引） |
@@ -467,10 +467,12 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 42 | POST | `/api/v1/admin/withdrawal/{id}/reject` | 管理员审核驳回（body `{reason}`；金额退回可用余额；幂等） | 是（状态 CAS + 钱包锁） |
 | 43 | POST | `/api/v1/verify/{orderId}/revoke` | 撤销核销（仅管理员或绑定该店的商户；仅 `status=3` 可撤销；所属日结已确认返回 40903） | 是（状态 CAS 3→2 + 日结行锁） |
 | 44 | POST | `/api/v1/admin/refund/{orderId}/abandon` | 管理员人工放弃退款失败订单（body `{reason}`，必填且最多 255 字；仅订单 `status=5` 且退款单 `status=2`、`stock_backed=0`；订单恢复 2/3 并写审计；重复放弃幂等） | 是（订单 CAS 5→2/3 + 退款单 CAS + 审计同事务；恢复 3 时重算草稿） |
+| 45 | POST | `/api/v1/auth/refresh` | 刷新令牌轮换（免登录；body `{refreshToken}`；返回新 access token、新 refresh token 与用户信息；停用账号返回 40300；重放旧 refresh 会撤销整个会话并返回 40100） | 是（refresh token 一次性轮换） |
+| 46 | POST | `/api/v1/auth/logout` | 登出并撤销当前会话（需有效 access token；同时清除该会话的 refresh token；后续该 access token 访问受保护接口返回 40100） | 是（重复调用时 token 已失效返回 40100） |
 
 分页响应统一为 `data.records[] + data.total`；订单记录补 `voucherTitle`、`shopName`、`payTime`、`useTime`、`verifyCode`，券记录补 `tag`、`cover`，供演示壳直接渲染，不再前端拼假字段。
 
-登录响应的 `data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录，已有 token 的商户接口也返回 40300。管理员可访问全部店铺、查看全平台订单、撤销核销、人工放弃退款失败订单并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
+登录响应包含 `token`（Access JWT）、`refreshToken`、`expiresIn`（秒）与 `data.user`；`data.user` 包含 `id`、`name`、`role`（0 用户 / 1 管理员 / 2 商户）与 `shopId`（仅商户有值）。Access Token 有效期 15 分钟，需通过 `/api/v1/auth/refresh` 使用一次性 Refresh Token 轮换，Refresh Token 轮换后旧值立即失效；商户账号只能访问绑定店铺的日结单与流水、只能核销本店订单、只能创建/上下架/编辑本店券和查看本店券对账差异；停用（`status=0`）的商户不能登录（40300），系统会撤销其全部现有会话：已有 access token 再访问受保护接口返回 40100，refresh 也返回 40300。管理员可访问全部店铺、查看全平台订单、撤销核销、人工放弃退款失败订单并管理商户账号；确认日结单与手动触发对账仍仅管理员可操作。
 
 ### 5.3 关键接口详设
 
@@ -565,9 +567,19 @@ CREATE TABLE `tb_reconcile_snapshot` (
 | 40903 | 状态不允许该操作 | 409 |
 | 40904 | 券已核销（终态，幂等返回） | 409 |
 | 40905 | 券核销处理中（他人已占位，稍后重试） | 409 |
-| 42900 | 触发限流 | 429 |
+| 42900 | 触发限流（含登录同 IP 每分钟限流与同手机号失败锁定） | 429 |
 | 50000 | 系统异常 | 500 |
 | 50300 | 依赖不可用（Redis / DB / MQ） | 503 |
+
+### 5.5 鉴权与令牌
+
+- **登录**：`POST /api/v1/auth/login` 校验手机号、验证码（`flashledger.auth.login-code`，演示固定 `123456`）与账号状态（停用返回 40300），成功后返回 `token`（Access JWT）、`refreshToken`、`expiresIn` 与用户信息（`id/name/role/shopId`）。
+- **Access Token**：HS256 JWT，有效期 `flashledger.auth.access-ttl-minutes`（默认 15 分钟），claims 仅 `sub`（userId）、`sid`（会话 ID）、`jti`、`iat`、`exp`；密钥取 `FLASHLEDGER_JWT_SECRET`（至少 32 字节），未设置时使用仅供演示/测试的默认值。`AuthInterceptor` 校验签名与有效期，再校验 Redis 会话 `auth:session:{sid}` 存在且 `userId` 一致；前端用 `Authorization: <accessToken>`（兼容 `Bearer` 前缀）。
+- **Refresh Token**：登录生成 32 字节随机串，仅将 SHA-256 哈希写入 `auth:refresh:{hash}` 与会话 hash 的 `refreshHash`；普通会话绝对 TTL 12h、refresh 7 天，管理员会话 2h、refresh 1 天；Redis 会话空闲 `idle-timeout-minutes`（30 分钟）滑动续期，但不超过绝对到期时间。`POST /api/v1/auth/refresh` 免登录（仅需 body `{refreshToken}`），Lua 原子完成轮换：校验旧 refresh、写入新 refresh、删除旧 key 并记录已使用；旧 refresh 再次出现时撤销整条会话（该会话全部 access/refresh 失效）并返回 40100。refresh 时重新查用户：不存在返回 40100，停用返回 40300 并撤销全部会话。
+- **登出与吊销**：`POST /api/v1/auth/logout` 需有效 access token，撤销当前会话并删除该会话 access/refresh；管理员改绑店铺、停用商户成功后调用 `revokeAll(userId)` 撤销该用户全部会话。
+- **登录防护**：同手机号连续失败 `flashledger.auth.login-max-failures`（5）次锁定 `auth:login:lock:{phone}` 15 分钟（`login-lock-minutes`），错误计数键 `auth:login:fail:{phone}`；同 IP 每分钟最多 `auth:login:ip-limit-per-minute`（60）次；超限统一返回 42900。登录、刷新、登出均写 `tb_auth_audit_log`（`action`=LOGIN/REFRESH/LOGOUT、`result`=SUCCESS/FAIL、手机号脱敏、IP、User-Agent、`trace_id`、`detail`），审计写入失败只告警不阻断主流程；token 明文不写日志。
+- **当前边界**：P0 仍使用双拦截器（`AuthInterceptor` 拦截 `/api/**` 除 `/auth/login`、`/auth/refresh`；`AdminInterceptor` 拦截 `/api/v1/admin/**` 校验 `role=1`），未迁移 Spring Security；角色与店铺归属仍在业务层校验。正常 refresh 轮换不收回旧 access token（仍有效至其 15 分钟过期）；只有登出、重放旧 refresh、停用/改绑商户等会话吊销才会让旧 access token 立即失效。P0 前签发的旧 Redis token（`login:token:*`）全部失效，需重新登录。
+- **错误语义**：缺少/非法/过期/已登出/会话被吊销的 access token 返回 40100；已登录但角色或店铺不匹配返回 40300；停用商户 refresh 返回 40300；登录/刷新限流与失败锁定返回 42900。
 
 ---
 
@@ -603,7 +615,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 - **自动过期**：定时任务默认每 60 秒（`flashledger.voucher.expire.interval-ms`，首次延迟 `initial-delay-ms`）把 `type=1 AND status=1 AND end_time <= now` 的秒杀券条件更新为 `status=3`（过期），不处理冻结/下架券与普通券；不删除 Redis 库存 key。首页 `GET /api/v1/voucher/list` 查询额外过滤 `end_time > now`（对所有券类型生效），因此即使定时任务尚未执行，过期券也不会出现在列表。
 - **编辑**（管理员 `PUT /api/v1/admin/voucher/{id}`；商户 `PUT /api/v1/merchant/voucher/{id}`，仅本店券）：仅 `status=2`（下架）或 `status=3`（过期）可编辑；可修改 `title`、`subTitle`、`rules`、`payValue`、`actualValue`、`beginTime`、`endTime`，要求 `beginTime < endTime`；`stock`/`type`/`shopId`/`status` 不在编辑范围，请求中携带也会被忽略。秒杀券在同一事务内同步更新 `tb_seckill_voucher.begin_time/end_time`，成功后清理详情缓存；过期券编辑后状态仍为 `status=3`，延长结束时间后可重新发布；上架（`status=1`）或冻结（`status=0`）返回 40903，他店券返回 40300。
 - **列表**：管理端 `GET /api/v1/admin/voucher/list?shopId=` 返回该商户全部状态的券；商户端 `GET /api/v1/merchant/voucher/list` 仅返回绑定店铺的券。
-- **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录，已有 token 访问商户接口返回 40300。
+- **商户账号管理**（仅管理员）：`GET /api/v1/admin/merchant/list` 列表；`POST /api/v1/admin/merchant` 以 `{phone, shopId}` 创建商户（一店一商户，手机号已存在返回 40903）；`POST /api/v1/admin/merchant/{id}/shop` 修改绑定店铺（目标店铺已被其他商户绑定返回 40903）；`POST /api/v1/admin/merchant/{id}/status` 启用/停用（停用保留 `shop_id` 绑定，重新启用即恢复）。停用商户不能登录（40300）；停用后系统撤销该商户全部会话，已有 access token 访问接口返回 40100，refresh 返回 40300；修改绑定店铺后同样撤销该商户全部会话。
 - **购买限制**：仅普通用户（`role=0`）可购买券。商户账号（含停用）与管理员账号在 `POST /api/v1/order`、`POST /api/v1/seckill/{voucherId}`、`POST /api/v1/order/{orderId}/pay` 统一返回 40300（商户「商户账号不能购买券」，管理员「管理员账号不能购买券」）；校验发生在查在途订单、扣库存与 Redis 预扣之前。已有商户/管理员订单仍可查看、取消、退款。购买入口仅对普通用户展示。
 
 > 边界要说清：**没有任何 MQ 能给你 exactly-once**（Kafka 的事务消息也只是"消费—生产"闭环）。幂等、唯一索引、对账一样都不能少。换 MQ 换的是投递与重试的"基础设施负担"，不换正确性模型。
@@ -1078,10 +1090,10 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 
 ### 9.2 安全
 
-- 登录态：Redis Token（`login:token:{uuid}` → userId），双拦截器（刷新 TTL + 校验）。
+- 登录态：短效 Access JWT（HS256，15min）+ 一次性轮换 Refresh Token + Redis 会话（`auth:session:{sid}` 存 userId/refreshHash/loginAt/absoluteExpireAt）；`AuthInterceptor` 验签并校验会话存在性，`AdminInterceptor` 校验管理员角色；详见 §5.5。登录失败锁定、同 IP 限流与鉴权审计见 §5.5。
 - 越权：订单/退款/核销按 `userId`/`shopId` 校验归属。
 - 券码：HMAC-SHA256 + 12 位 Base32，不连续、不可枚举。
-- 配置：密码/密钥走环境变量，禁止提交明文 `application.yml`；RocketMQ ACL 在 W2 应用接入 MQ 时开启，W1 演示环境只把 9876/10909/10911/10912 绑定 `127.0.0.1`。
+- 配置：数据库密码、JWT 密钥等真实密钥走环境变量；JWT 密钥优先取 `FLASHLEDGER_JWT_SECRET`（至少 32 字节），`application.yml` 仅保留演示/测试默认值，生产必须覆盖，禁止提交真实密钥；RocketMQ ACL 在 W2 应用接入 MQ 时开启，W1 演示环境只把 9876/10909/10911/10912 绑定 `127.0.0.1`。
 - 参数：`@Valid` + 全局异常处理，拒绝非法 voucherId/分页越界。
 
 ### 9.3 数据一致性分级
@@ -1120,8 +1132,7 @@ com.flashledger
 ├── settle                  (controller / service / mapper / listener / dto)
 ├── reconcile               (controller / service / mapper / listener / dto)
 ├── shop                    (controller / service / mapper / listener / dto)
-├── user                    (controller / service / mapper / listener / dto)
-└── auth                    (controller / service / mapper / listener / dto)
+└── user                    (controller / service / mapper / listener / dto / config；含登录、JWT/Refresh Token、鉴权与审计)
 ```
 
 ### 10.2 质量门禁

@@ -29,10 +29,12 @@ public class AdminMerchantService {
 
     private final UserMapper userMapper;
     private final ShopMapper shopMapper;
+    private final TokenService tokenService;
 
-    public AdminMerchantService(UserMapper userMapper, ShopMapper shopMapper) {
+    public AdminMerchantService(UserMapper userMapper, ShopMapper shopMapper, TokenService tokenService) {
         this.userMapper = userMapper;
         this.shopMapper = shopMapper;
+        this.tokenService = tokenService;
     }
 
     /**
@@ -109,6 +111,8 @@ public class AdminMerchantService {
         } catch (DuplicateKeyException e) {
             throw new BizException(ResultCode.STATUS_NOT_ALLOWED, "该店铺已绑定其他商户");
         }
+        // 店铺绑定变化后旧会话中的店铺上下文立即失效
+        tokenService.revokeAll(id);
         return toVO(merchant, shop);
     }
 
@@ -123,6 +127,8 @@ public class AdminMerchantService {
         if (!status.equals(merchant.getStatus())) {
             merchant.setStatus(status);
             userMapper.updateById(merchant);
+            // 停用后立即踢掉该商户全部会话
+            tokenService.revokeAll(id);
         }
         return toVO(merchant, merchant.getShopId() == null
                 ? null : shopMapper.selectById(merchant.getShopId()));

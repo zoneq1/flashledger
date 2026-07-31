@@ -1,5 +1,13 @@
+import {
+    getAccessToken,
+    getRefreshToken,
+    saveSession,
+    clearSession,
+    isAccessTokenExpiringSoon
+} from './session.js';
+
 const BASE = '/api/v1';
-const TOKEN_KEY = 'fl_token';
+const NO_REFRESH_PATHS = ['/auth/login', '/auth/refresh'];
 
 const ORDER_STATUS_CODES = {
     PENDING: 1,
@@ -28,46 +36,140 @@ function newRequestId() {
     return `rid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-async function request(path, { method = 'GET', body, auth = true, idempotent = false } = {}) {
+function buildHeaders(body, auth) {
     const headers = { Accept: 'application/json' };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
     }
     if (auth) {
-        const token = localStorage.getItem(TOKEN_KEY);
+        const token = getAccessToken();
         if (token) {
             headers.Authorization = token;
         }
     }
-    if (idempotent) {
-        headers['X-Request-Id'] = newRequestId();
-    }
+    return headers;
+}
 
-    let response;
+async function doFetch(path, { method, headers, body }) {
     try {
-        response = await fetch(BASE + path, {
+        const response = await fetch(BASE + path, {
             method,
             headers,
             body: body === undefined ? undefined : JSON.stringify(body)
         });
+        let payload = null;
+        try {
+            payload = await response.json();
+        } catch {
+            // 非 JSON 响应交给 HTTP 状态处理
+        }
+        return { response, payload };
     } catch (error) {
         throw new ApiError(50000, `网络异常：${error.message}`);
     }
+}
 
+function toApiError(response, payload) {
+    const code = payload && typeof payload.code === 'number' ? payload.code : response.status;
+    const message = payload && payload.msg ? payload.msg : `HTTP ${response.status}`;
+    const traceId = (payload && payload.traceId) || response.headers.get('X-Trace-Id') || '';
+    return new ApiError(code, message, traceId);
+}
+
+function isUnauthorized(response, payload) {
+    return response.status === 401 || (payload && payload.code === 40100);
+}
+
+function isSessionError(error) {
+    return error instanceof ApiError && (error.code === 40100 || error.code === 40300);
+}
+
+function notifyUnauthorized() {
+    clearSession();
+    window.dispatchEvent(new Event('fl:unauthorized'));
+}
+
+let refreshPromise = null;
+
+async function performRefresh() {
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) {
+        throw new ApiError(40100, '登录已失效，请重新登录');
+    }
+    let response;
     let payload = null;
     try {
-        payload = await response.json();
-    } catch {
-        // 非 JSON 响应交给 HTTP 状态处理
+        response = await fetch(BASE + '/auth/refresh', {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refreshToken })
+        });
+        try {
+            payload = await response.json();
+        } catch {
+            // 非 JSON 响应交给 HTTP 状态处理
+        }
+    } catch (error) {
+        throw new ApiError(50000, `网络异常：${error.message}`);
+    }
+    if (!response.ok || !payload || payload.code !== 0 || !payload.data || !payload.data.token) {
+        throw toApiError(response, payload);
+    }
+    saveSession(payload.data);
+    return payload.data;
+}
+
+function refreshAccessToken() {
+    if (!refreshPromise) {
+        refreshPromise = performRefresh().finally(() => {
+            refreshPromise = null;
+        });
+    }
+    return refreshPromise;
+}
+
+async function request(path, { method = 'GET', body, auth = true, idempotent = false } = {}) {
+    const canRefresh = auth && !NO_REFRESH_PATHS.includes(path);
+    if (canRefresh && getRefreshToken() && isAccessTokenExpiringSoon()) {
+        try {
+            await refreshAccessToken();
+        } catch (error) {
+            if (isSessionError(error)) {
+                notifyUnauthorized();
+                throw error;
+            }
+            // 刷新服务暂时不可用时，仍用现有 token 尝试本次请求
+        }
+    }
+
+    let headers = buildHeaders(body, auth);
+    if (idempotent) {
+        headers['X-Request-Id'] = newRequestId();
+    }
+
+    let { response, payload } = await doFetch(path, { method, headers, body });
+
+    if (canRefresh && isUnauthorized(response, payload)) {
+        try {
+            await refreshAccessToken();
+        } catch (error) {
+            if (isSessionError(error)) {
+                notifyUnauthorized();
+            }
+            throw error;
+        }
+        headers = { ...headers, Authorization: getAccessToken() };
+        if (!headers.Authorization) {
+            delete headers.Authorization;
+        }
+        ({ response, payload } = await doFetch(path, { method, headers, body }));
     }
 
     if (!response.ok || !payload || payload.code !== 0) {
-        const code = payload && typeof payload.code === 'number' ? payload.code : response.status;
-        const message = payload && payload.msg ? payload.msg : `HTTP ${response.status}`;
-        if (response.status === 401 || code === 40100) {
-            window.dispatchEvent(new Event('fl:unauthorized'));
+        if (canRefresh && isUnauthorized(response, payload)) {
+            notifyUnauthorized();
         }
-        throw new ApiError(code, message, (payload && payload.traceId) || response.headers.get('X-Trace-Id') || '');
+        throw toApiError(response, payload);
     }
     return payload.data;
 }
@@ -79,6 +181,10 @@ function notImplemented(label) {
 export const api = {
     login(payload) {
         return request('/auth/login', { method: 'POST', body: payload, auth: false });
+    },
+
+    logout() {
+        return request('/auth/logout', { method: 'POST' });
     },
 
     listShops() {

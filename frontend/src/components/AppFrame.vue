@@ -34,8 +34,8 @@ const nav = computed(() => {
     return [{ to: '/home', idx: '01', label: '首页' }];
 });
 
-function signOut() {
-    logout();
+async function signOut() {
+    await logout();
     router.replace('/login');
 }
 </script>

@@ -1,38 +1,55 @@
 import { reactive } from 'vue';
-import { api } from './api';
-
-const TOKEN_KEY = 'fl_token';
-const USER_KEY = 'fl_user';
-
-function readUser() {
-    try {
-        return JSON.parse(localStorage.getItem(USER_KEY) || 'null');
-    } catch {
-        return null;
-    }
-}
+import { api } from './api.js';
+import {
+    getAccessToken,
+    getRefreshToken,
+    getStoredUser,
+    saveSession,
+    clearSession,
+    SESSION_EVENT
+} from './session.js';
 
 export const authState = reactive({
-    token: localStorage.getItem(TOKEN_KEY) || '',
-    user: readUser()
+    token: getAccessToken(),
+    user: getStoredUser()
 });
 
+function syncAuthState() {
+    authState.token = getAccessToken();
+    authState.user = getStoredUser();
+}
+
+if (typeof window !== 'undefined') {
+    window.addEventListener(SESSION_EVENT, syncAuthState);
+}
+
 export function isAuthed() {
-    return Boolean(authState.token);
+    return Boolean(getAccessToken());
 }
 
 export async function login(phone, code) {
     const result = await api.login({ phone, code });
-    localStorage.setItem(TOKEN_KEY, result.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(result.user));
-    authState.token = result.token;
-    authState.user = result.user;
+    saveSession(result);
+    syncAuthState();
     return result;
 }
 
-export function logout() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    authState.token = '';
-    authState.user = null;
+/**
+ * 仅清理本地会话，供 401 失效事件处理使用，避免再次请求后端形成循环。
+ */
+export function clearAuth() {
+    clearSession();
+    syncAuthState();
+}
+
+export async function logout() {
+    try {
+        if (getAccessToken() || getRefreshToken()) {
+            await api.logout();
+        }
+    } catch {
+        // 后端会话吊销失败也继续清理本地登录态
+    } finally {
+        clearAuth();
+    }
 }

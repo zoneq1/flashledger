@@ -235,12 +235,12 @@ class VoucherEditApiTest {
         assertEquals(HttpStatus.UNAUTHORIZED, noToken.getStatusCode());
         assertEquals(40100, noToken.getBody().path("code").asInt());
 
-        // 停用商户的既有 token 也不能编辑
+        // 停用商户的既有 token 视为未登录，不能再编辑
         jdbc.update("UPDATE tb_user SET status = 0 WHERE phone = '13700000000'");
         ResponseEntity<JsonNode> disabledCall = putJson(merchant.token(), "/api/v1/merchant/voucher/" + id,
                 updateBody("停用后改名", null, null, 9.90, 20.00, "2026-12-20T10:00:00", "2026-12-22T10:00:00"));
-        assertEquals(HttpStatus.FORBIDDEN, disabledCall.getStatusCode());
-        assertEquals(40300, disabledCall.getBody().path("code").asInt());
+        assertEquals(HttpStatus.UNAUTHORIZED, disabledCall.getStatusCode());
+        assertEquals(40100, disabledCall.getBody().path("code").asInt());
     }
 
     @Test

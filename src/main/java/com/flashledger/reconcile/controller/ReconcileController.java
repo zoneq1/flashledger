@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端手动触发对账与差异明细查询；路径由 AdminInterceptor 做角色校验。
+ * 管理端手动触发对账与差异明细查询；路径由 Spring Security 做角色校验。
  */
 @RestController
 @RequestMapping("/api/v1/admin/reconcile")

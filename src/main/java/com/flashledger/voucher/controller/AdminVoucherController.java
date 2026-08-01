@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 管理端券创建、列表与发布/下架接口；路径由 AdminInterceptor 做管理员校验。
+ * 管理端券创建、列表与发布/下架接口；路径由 Spring Security 做管理员校验。
  */
 @RestController
 @RequestMapping("/api/v1/admin/voucher")

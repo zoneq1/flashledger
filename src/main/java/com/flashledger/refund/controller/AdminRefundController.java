@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端退款人工处理：放弃退款失败订单，路径由 AdminInterceptor 限定仅管理员访问。
+ * 管理端退款人工处理：放弃退款失败订单，路径由 Spring Security 限定仅管理员访问。
  */
 @RestController
 @RequestMapping("/api/v1/admin/refund")

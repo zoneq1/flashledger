@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 限流开关管理端；路径在 AdminInterceptor 保护下。
+ * 限流开关管理端；路径在 Spring Security 管理员角色保护下。
  */
 @RestController
 @RequestMapping("/api/v1/admin/ratelimit")

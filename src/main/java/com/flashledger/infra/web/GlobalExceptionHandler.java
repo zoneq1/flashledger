@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -29,6 +31,23 @@ public class GlobalExceptionHandler {
         log.warn("业务异常 code={} msg={}", resultCode.getCode(), e.getMessage());
         return ResponseEntity.status(resultCode.getHttpStatus())
                 .body(Result.fail(resultCode, e.getMessage()));
+    }
+
+    /**
+     * 方法级权限拒绝由 Controller 调用链抛出，需显式映射为 403/40300，避免落入兜底 500。
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Result<Void>> handleAccessDenied(AccessDeniedException e) {
+        log.warn("权限不足: {}", e.getMessage());
+        return ResponseEntity.status(ResultCode.FORBIDDEN.getHttpStatus())
+                .body(Result.fail(ResultCode.FORBIDDEN));
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<Result<Void>> handleAuthentication(AuthenticationException e) {
+        log.warn("认证失败: {}", e.getMessage());
+        return ResponseEntity.status(ResultCode.UNAUTHORIZED.getHttpStatus())
+                .body(Result.fail(ResultCode.UNAUTHORIZED));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

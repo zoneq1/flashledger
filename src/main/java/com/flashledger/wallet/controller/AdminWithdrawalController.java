@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端提现审核接口；路径由 AdminInterceptor 做管理员校验。
+ * 管理端提现审核接口；路径由 Spring Security 做管理员校验。
  */
 @RestController
 @RequestMapping("/api/v1/admin/withdrawal")

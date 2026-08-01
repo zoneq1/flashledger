@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端店铺接口（仅管理员，由 AdminInterceptor 鉴权）。
+ * 管理端店铺接口（仅管理员，由 Spring Security 鉴权）。
  */
 @RestController
 @RequestMapping("/api/v1/admin/shop")

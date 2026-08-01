@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理端死信重放接口，登录与管理员角色由 AdminInterceptor 校验。
+ * 管理端死信重放接口，登录与管理员角色由 Spring Security 校验。
  */
 @RestController
 @RequestMapping("/api/v1/admin/dlq")

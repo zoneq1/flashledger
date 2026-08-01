@@ -87,7 +87,7 @@
 | 可靠性 | 消息至少一次；消费幂等；消费者崩溃后 30s 内由 rebalance 接管；单点故障不产生静默丢单 |
 | 性能 | 秒杀接口 P99 目标 ≤ 100ms（服务端），峰值 5k QPS 持续 10s；消费吞吐 ≥ 下单 QPS。**告警阈值取 2× 目标（200ms），是为抖动留余量，不是目标放宽** |
 | 可观测 | 下单/消费/对账三条链路均有指标、日志、告警 |
-| 安全 | 短效 Access JWT（15min）+ 一次性轮换 Refresh Token（服务端仅存哈希，重放撤销会话）+ 双拦截器；登录失败锁定与 IP 限流、鉴权审计；越权校验；券码不可枚举；JWT 密钥等敏感配置外置 |
+| 安全 | 短效 Access JWT（15min）+ 一次性轮换 Refresh Token（服务端仅存哈希，重放撤销会话）+ Spring Security 6 无状态过滤器链（JWT 过滤器 + URL 规则 + 方法级 @PreAuthorize）；登录失败锁定与 IP 限流、鉴权审计；业务层越权校验；券码不可枚举；JWT 密钥等敏感配置外置 |
 | 可运维 | 一键 `docker-compose up` 起 MySQL/Redis/RocketMQ/App |
 
 ---
@@ -98,7 +98,7 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  接入层  Spring MVC + 拦截器（Token / 频控 / TraceId）        │
+│  接入层  Spring MVC + Spring Security（JWT / 频控 / TraceId）  │
 ├─────────────────────────────────────────────────────────────┤
 │  应用层  VoucherAppService / OrderAppService / VerifyService │
 │          RefundService / SettlementService / ReconcileJob    │
@@ -150,7 +150,7 @@
 | `settle` | 日结单聚合与对账 | `SettlementService`、`SettlementJob` |
 | `reconcile` | 对账、差异分类、补单 | `ReconcileJob`、`DiffClassifier` |
 | `shop` | 店铺与券列表查询 | `ShopService`、`VoucherQueryService` |
-| `user` | 用户信息、登录、令牌、鉴权与审计 | `UserService`、`AuthService`、`TokenService`、`AuthInterceptor` |
+| `user` | 用户信息、登录、令牌与鉴权审计 | `UserService`、`AuthService`、`TokenService`、`SecurityConfig`、`JwtAuthenticationFilter` |
 | `common` | `Result`、`ResultCode`、`BizException`、枚举与常量 | — |
 | `infra` | Web 异常与日志、MQ 生产者与消费者基座、Redis/Lua、Outbox 投递、指标、限流 | `GlobalExceptionHandler`、`TraceIdFilter`、`OrderProducer`、`DlqReplayer`、`OrderMetrics`、`RateLimitAspect` |
 
@@ -574,12 +574,12 @@ CREATE TABLE `tb_reconcile_snapshot` (
 ### 5.5 鉴权与令牌
 
 - **登录**：`POST /api/v1/auth/login` 校验手机号、验证码（`flashledger.auth.login-code`，演示固定 `123456`）与账号状态（停用返回 40300），成功后返回 `token`（Access JWT）、`refreshToken`、`expiresIn` 与用户信息（`id/name/role/shopId`）。
-- **Access Token**：HS256 JWT，有效期 `flashledger.auth.access-ttl-minutes`（默认 15 分钟），claims 仅 `sub`（userId）、`sid`（会话 ID）、`jti`、`iat`、`exp`；密钥取 `FLASHLEDGER_JWT_SECRET`（至少 32 字节），未设置时使用仅供演示/测试的默认值。`AuthInterceptor` 校验签名与有效期，再校验 Redis 会话 `auth:session:{sid}` 存在且 `userId` 一致；前端用 `Authorization: <accessToken>`（兼容 `Bearer` 前缀）。
+- **Access Token**：HS256 JWT，有效期 `flashledger.auth.access-ttl-minutes`（默认 15 分钟），claims 仅 `sub`（userId）、`sid`（会话 ID）、`jti`、`iat`、`exp`；密钥取 `FLASHLEDGER_JWT_SECRET`（至少 32 字节），未设置时使用仅供演示/测试的默认值。`JwtAuthenticationFilter`（Spring Security 过滤器链）校验签名与有效期，再校验 Redis 会话 `auth:session:{sid}` 存在且 `userId` 一致；前端用 `Authorization: <accessToken>`（兼容 `Bearer` 前缀）。
 - **Refresh Token**：登录生成 32 字节随机串，仅将 SHA-256 哈希写入 `auth:refresh:{hash}` 与会话 hash 的 `refreshHash`；普通会话绝对 TTL 12h、refresh 7 天，管理员会话 2h、refresh 1 天；Redis 会话空闲 `idle-timeout-minutes`（30 分钟）滑动续期，但不超过绝对到期时间。`POST /api/v1/auth/refresh` 免登录（仅需 body `{refreshToken}`），Lua 原子完成轮换：校验旧 refresh、写入新 refresh、删除旧 key 并记录已使用；旧 refresh 再次出现时撤销整条会话（该会话全部 access/refresh 失效）并返回 40100。refresh 时重新查用户：不存在返回 40100，停用返回 40300 并撤销全部会话。
 - **登出与吊销**：`POST /api/v1/auth/logout` 需有效 access token，撤销当前会话并删除该会话 access/refresh；管理员改绑店铺、停用商户成功后调用 `revokeAll(userId)` 撤销该用户全部会话。
 - **登录防护**：同手机号连续失败 `flashledger.auth.login-max-failures`（5）次锁定 `auth:login:lock:{phone}` 15 分钟（`login-lock-minutes`），错误计数键 `auth:login:fail:{phone}`；同 IP 每分钟最多 `auth:login:ip-limit-per-minute`（60）次；超限统一返回 42900。登录、刷新、登出均写 `tb_auth_audit_log`（`action`=LOGIN/REFRESH/LOGOUT、`result`=SUCCESS/FAIL、手机号脱敏、IP、User-Agent、`trace_id`、`detail`），审计写入失败只告警不阻断主流程；token 明文不写日志。
 - **前端续期与退出**：`frontend/src/lib/session.js` 持久化 `fl_token`、`fl_refresh_token`、`fl_user`，并通过 `fl:session-updated` 事件同步登录态；`frontend/src/lib/api.js` 在 access token 剩余有效期不足 60 秒时先主动调用 `/api/v1/auth/refresh`，收到 401 或业务码 40100 时单飞刷新（并发请求只发一次 refresh）并自动重放原请求一次，重放保留同一 `X-Request-Id`；`/auth/login` 与 `/auth/refresh` 不参与自动刷新重放；刷新返回 40100/40300 时清理本地会话并触发 `fl:unauthorized` 跳转登录，网络/5xx 失败不清会话；退出登录调用 `/api/v1/auth/logout` 后清理本地会话。
-- **当前边界**：P0 仍使用双拦截器（`AuthInterceptor` 拦截 `/api/**` 除 `/auth/login`、`/auth/refresh`；`AdminInterceptor` 拦截 `/api/v1/admin/**` 校验 `role=1`），未迁移 Spring Security；角色与店铺归属仍在业务层校验。正常 refresh 轮换不收回旧 access token（仍有效至其 15 分钟过期）；只有登出、重放旧 refresh、停用/改绑商户等会话吊销才会让旧 access token 立即失效。P0 前签发的旧 Redis token（`login:token:*`）全部失效，需重新登录。
+- **授权模型**：已迁移到 Spring Security 6 无状态过滤器链，无 Session、无 CSRF、关闭 formLogin/httpBasic/logout。`JwtAuthenticationFilter` 解析 `Authorization`（支持裸 token 与 `Bearer` 前缀），验签并校验 Redis 会话后，每次请求按 `tb_user.role/status` 当前值注入 `ROLE_USER`/`ROLE_MERCHANT`/`ROLE_ADMIN`（账号不存在或停用即视为未登录）；`/api/v1/admin/**` 需 `ROLE_ADMIN`，`/api/v1/merchant/**` 需 `ROLE_MERCHANT`，`/api/v1/auth/login`、`/api/v1/auth/refresh`、`/error` 与 `/actuator/**` 匿名放行，其余 `/api/**` 需登录。核销接口（`hasAnyRole('ADMIN','MERCHANT')`）与日结确认（`hasRole('ADMIN')`）叠加方法级 `@PreAuthorize`；角色与店铺归属仍在业务层校验，停用/改绑即时生效。正常 refresh 轮换不收回旧 access token（仍有效至其 15 分钟过期）；只有登出、重放旧 refresh、停用/改绑商户等会话吊销才会让旧 access token 立即失效。P0 前签发的旧 Redis token（`login:token:*`）全部失效，需重新登录。
 - **错误语义**：缺少/非法/过期/已登出/会话被吊销的 access token 返回 40100；已登录但角色或店铺不匹配返回 40300；停用商户 refresh 返回 40300；登录/刷新限流与失败锁定返回 42900。
 
 ---
@@ -625,7 +625,7 @@ CREATE TABLE `tb_reconcile_snapshot` (
 
 ```
 Client ──POST /seckill/{id}──► Controller
-                                 │ 1. 登录态校验（拦截器）
+                                 │ 1. 登录态校验（Spring Security）
                                  │ 2. 限流（Redis 滑动窗口，userId + IP）
                                  │ 3. 活动时间/状态校验（本地缓存 1s）
                                  ▼
@@ -1091,7 +1091,7 @@ diff = init_stock - (db_sold + redis_stock + in_flight - stale_missing)
 
 ### 9.2 安全
 
-- 登录态：短效 Access JWT（HS256，15min）+ 一次性轮换 Refresh Token + Redis 会话（`auth:session:{sid}` 存 userId/refreshHash/loginAt/absoluteExpireAt）；`AuthInterceptor` 验签并校验会话存在性，`AdminInterceptor` 校验管理员角色；详见 §5.5。登录失败锁定、同 IP 限流与鉴权审计见 §5.5。
+- 登录态：短效 Access JWT（HS256，15min）+ 一次性轮换 Refresh Token + Redis 会话（`auth:session:{sid}` 存 userId/refreshHash/loginAt/absoluteExpireAt）；Spring Security 6 无状态过滤器链中 `JwtAuthenticationFilter` 验签并校验会话存在性、把 `tb_user.role` 映射为 `ROLE_USER`/`ROLE_MERCHANT`/`ROLE_ADMIN`，URL 规则与管理端/核销/日结确认方法级 `@PreAuthorize` 共同授权；详见 §5.5。登录失败锁定、同 IP 限流与鉴权审计见 §5.5。
 - 越权：订单/退款/核销按 `userId`/`shopId` 校验归属。
 - 券码：HMAC-SHA256 + 12 位 Base32，不连续、不可枚举。
 - 配置：数据库密码、JWT 密钥等真实密钥走环境变量；JWT 密钥优先取 `FLASHLEDGER_JWT_SECRET`（至少 32 字节），`application.yml` 仅保留演示/测试默认值，生产必须覆盖，禁止提交真实密钥；RocketMQ ACL 在 W2 应用接入 MQ 时开启，W1 演示环境只把 9876/10909/10911/10912 绑定 `127.0.0.1`。
@@ -1119,7 +1119,8 @@ com.flashledger
 ├── common                  (Result / ResultCode / BizException / 枚举与常量)
 ├── infra
 │   ├── config              (Redis / MyBatis-Plus / RocketMQ / Web 配置)
-│   ├── web                 (GlobalExceptionHandler / TraceIdFilter / 拦截器)
+│   ├── web                 (GlobalExceptionHandler / TraceIdFilter)
+│   ├── security            (SecurityConfig / JwtAuthenticationFilter / 401·403 处理器)
 │   ├── log                 (TraceId MDC / logback 扩展)
 │   ├── mq                  (OrderProducer / TimeoutProducer / DlqReplayer / 消费基座)
 │   ├── redis               (Redis 客户端 / Lua 执行器)
@@ -1133,7 +1134,7 @@ com.flashledger
 ├── settle                  (controller / service / mapper / listener / dto)
 ├── reconcile               (controller / service / mapper / listener / dto)
 ├── shop                    (controller / service / mapper / listener / dto)
-└── user                    (controller / service / mapper / listener / dto / config；含登录、JWT/Refresh Token、鉴权与审计)
+└── user                    (controller / service / mapper / listener / dto / config；含登录、JWT/Refresh Token 与鉴权审计)
 ```
 
 ### 10.2 质量门禁

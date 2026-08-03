@@ -382,29 +382,38 @@ onUnmounted(() => {
 }
 
 .crumb {
-    margin-bottom: 22px;
-    border: 0;
-    background: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 20px;
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
     color: var(--ink-2);
     font-size: 12px;
-    padding: 0;
+    transition: color 180ms var(--ease), border-color 180ms var(--ease);
 }
 
 .crumb:hover {
+    border-color: var(--cobalt);
     color: var(--cobalt);
 }
 
 .voucher-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
-    gap: clamp(28px, 4vw, 56px);
+    grid-template-columns: minmax(0, 1.36fr) minmax(320px, 0.64fr);
+    gap: clamp(24px, 3.4vw, 44px);
     align-items: start;
 }
 
 .sheet {
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
     position: relative;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
 }
 
 .sheet::before {
@@ -415,15 +424,15 @@ onUnmounted(() => {
     right: 0;
     width: 8px;
     background: repeating-linear-gradient(180deg, var(--ink) 0 1px, transparent 1px 9px);
-    opacity: 0.18;
+    opacity: 0.16;
 }
 
 .sheet-head {
     display: flex;
     justify-content: space-between;
     gap: 20px;
-    padding: 22px 26px 16px;
-    border-bottom: 1px solid var(--line-strong);
+    padding: 22px 28px 16px;
+    border-bottom: 1px dashed var(--line-strong);
 }
 
 .sheet-shop {
@@ -439,43 +448,44 @@ onUnmounted(() => {
     gap: 8px;
     color: var(--ink-3);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
 }
 
 .sheet-stamp {
-    padding: 3px 7px;
+    padding: 3px 8px;
     border: 1px solid var(--stamp);
+    border-radius: 6px;
     color: var(--stamp);
     font-family: var(--font-num);
     font-size: 10px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
     transform: rotate(-3deg);
 }
 
 .sheet-title {
-    padding: clamp(26px, 4vw, 46px) 26px 28px;
-    border-bottom: 1px dashed var(--line-strong);
+    padding: clamp(26px, 3.4vw, 42px) 28px 28px;
+    border-bottom: 1px dashed var(--line);
 }
 
 .sheet-title h1 {
-    font-size: clamp(38px, 5vw, 64px);
-    line-height: 1.05;
+    font-size: clamp(36px, 4.6vw, 60px);
+    line-height: 1.06;
     max-width: 16ch;
 }
 
 .sheet-title p {
     margin-top: 12px;
-    max-width: 46ch;
+    max-width: 48ch;
     color: var(--ink-2);
     font-size: 14px;
-    line-height: 1.7;
+    line-height: 1.75;
 }
 
 .sheet-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(200px, 0.72fr);
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 0.72fr);
     gap: 28px;
-    padding: 26px;
+    padding: 26px 28px;
 }
 
 .sheet-spec dl {
@@ -533,9 +543,9 @@ onUnmounted(() => {
 }
 
 .sheet-note {
-    padding: 18px 26px 22px;
+    padding: 18px 28px 22px;
     border-top: 1px solid var(--line);
-    background: rgba(220, 231, 223, 0.28);
+    background: var(--surface-2);
 }
 
 .sheet-note p {
@@ -543,32 +553,41 @@ onUnmounted(() => {
     max-width: 62ch;
     color: var(--ink-2);
     font-size: 12px;
-    line-height: 1.7;
+    line-height: 1.75;
 }
 
 .counter {
     position: sticky;
-    top: 24px;
-    border-top: 3px solid var(--ink);
-    background: var(--paper-2);
+    top: 86px;
+    overflow: hidden;
+    padding: 20px 24px 22px;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--cobalt);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
 }
 
 .counter-head {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     gap: 12px;
-    padding: 16px 0 12px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--line);
 }
 
 .counter-tag {
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--cobalt-wash);
     color: var(--cobalt);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.02em;
 }
 
 .price-block {
-    padding: 18px 0 20px;
+    padding: 18px 0 18px;
 }
 
 .price-line {
@@ -585,7 +604,7 @@ onUnmounted(() => {
 
 .price-line strong {
     font-family: var(--font-num);
-    font-size: 58px;
+    font-size: 56px;
     font-weight: 500;
     line-height: 1;
     letter-spacing: -0.03em;
@@ -599,13 +618,16 @@ onUnmounted(() => {
 
 .save-note {
     margin-left: 10px;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--stamp-wash);
     color: var(--stamp);
     font-size: 11px;
 }
 
 .counter-rule {
     height: 1px;
-    background: var(--line-strong);
+    background: var(--line);
 }
 
 .counter-facts {
@@ -632,17 +654,18 @@ onUnmounted(() => {
 }
 
 .buy-btn {
-    min-height: 52px;
+    min-height: 50px;
     margin-top: 18px;
+    border-radius: 10px;
     font-size: 14px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
 }
 
 .buy-hint {
     margin-top: 10px;
     color: var(--ink-3);
     font-size: 11px;
-    line-height: 1.6;
+    line-height: 1.65;
 }
 
 .waitlist-panel {
@@ -650,9 +673,10 @@ onUnmounted(() => {
     flex-direction: column;
     gap: 10px;
     margin-top: 14px;
-    padding: 12px;
+    padding: 12px 13px;
     border: 1px dashed var(--line-strong);
-    background: rgba(220, 231, 223, 0.28);
+    border-radius: 10px;
+    background: var(--surface-2);
 }
 
 .waitlist-panel p {
@@ -666,22 +690,22 @@ onUnmounted(() => {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    margin-top: 24px;
+    margin-top: 22px;
     padding-top: 12px;
     border-top: 1px solid var(--line);
     color: var(--ink-3);
     font-size: 9px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1020px) {
     .voucher-grid {
         grid-template-columns: 1fr;
     }
 
     .counter {
         position: static;
-        max-width: 560px;
+        max-width: 620px;
     }
 }
 
@@ -691,11 +715,11 @@ onUnmounted(() => {
     }
 
     .sheet-title {
-        padding: 26px 18px 24px;
+        padding: 24px 18px 22px;
     }
 
     .sheet-title h1 {
-        font-size: clamp(34px, 11vw, 48px);
+        font-size: clamp(32px, 10vw, 46px);
     }
 
     .sheet-body {
@@ -719,11 +743,17 @@ onUnmounted(() => {
     }
 
     .counter {
-        border-top-width: 2px;
+        padding: 18px;
+        max-width: none;
     }
 
     .price-line strong {
         font-size: 46px;
+    }
+
+    .counter-foot {
+        flex-direction: column;
+        gap: 4px;
     }
 }
 </style>

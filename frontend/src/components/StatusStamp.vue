@@ -15,3 +15,15 @@ const meta = computed(() => statusMeta(props.status));
 <template>
     <span class="stamp" :class="`stamp-${meta.tone}`">{{ meta.label }}</span>
 </template>
+
+<style scoped>
+.stamp::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.75;
+}
+</style>

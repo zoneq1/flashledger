@@ -288,14 +288,13 @@ onMounted(() => {
     justify-content: space-between;
     align-items: flex-end;
     gap: 24px;
-    padding-bottom: 28px;
-    border-bottom: 1px solid var(--line-strong);
+    margin-bottom: 20px;
 }
 
 .orders-head h1 {
-    margin-top: 14px;
-    font-size: clamp(36px, 5vw, 62px);
-    line-height: 1.04;
+    margin-top: 10px;
+    font-size: clamp(32px, 3.6vw, 44px);
+    line-height: 1.08;
 }
 
 .orders-head h1 em {
@@ -304,8 +303,8 @@ onMounted(() => {
 }
 
 .orders-head .lede {
-    max-width: 560px;
-    margin-top: 16px;
+    max-width: 620px;
+    margin-top: 12px;
 }
 
 .orders-badge {
@@ -313,10 +312,13 @@ onMounted(() => {
     flex-direction: column;
     gap: 4px;
     padding: 10px 14px;
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
     color: var(--ink-3);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-align: right;
 }
 
@@ -330,8 +332,12 @@ onMounted(() => {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 14px;
-    margin-top: 24px;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .orders-filter label {
@@ -348,27 +354,37 @@ onMounted(() => {
     height: 38px;
     padding: 0 10px;
     border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
+    border-radius: 8px;
+    background: var(--surface);
     color: var(--ink);
-    font-family: inherit;
+    font-family: var(--font-body);
     font-size: 12px;
 }
 
+.orders-filter select:focus,
+.orders-filter input:focus {
+    border-color: var(--cobalt);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cobalt-wash);
+}
+
 .orders-error {
-    margin-top: 16px;
+    margin-top: 14px;
     padding: 10px 12px;
     border-left: 3px solid var(--stamp);
-    background: rgba(192, 57, 43, 0.07);
+    border-radius: 0 8px 8px 0;
+    background: var(--stamp-wash);
     color: var(--stamp);
     font-size: 12px;
 }
 
 .orders-panel {
-    margin-top: 26px;
-    padding: 18px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
+    margin-top: 18px;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .panel-head {
@@ -377,7 +393,7 @@ onMounted(() => {
     align-items: center;
     gap: 12px;
     padding-bottom: 14px;
-    border-bottom: 1px solid var(--line-strong);
+    border-bottom: 1px solid var(--line);
 }
 
 .panel-head .num {
@@ -400,15 +416,24 @@ onMounted(() => {
     align-items: center;
     gap: 12px;
     min-width: 1160px;
-    padding: 11px 0;
+    padding: 12px 8px;
     border-bottom: 1px solid var(--line);
     color: var(--ink-2);
+    transition: background 160ms var(--ease);
+}
+
+.order-row:hover:not(.order-head) {
+    background: var(--cobalt-wash);
 }
 
 .order-head {
+    margin-top: 8px;
+    padding: 10px 8px;
+    border-radius: 8px;
+    border-bottom: 0;
+    background: var(--surface-2);
     color: var(--ink-3);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
 }
 
 .order-cell {
@@ -429,6 +454,7 @@ onMounted(() => {
 .order-cell small {
     color: var(--ink-3);
     font-size: 10px;
+    line-height: 1.55;
 }
 
 .order-revoke {
@@ -443,20 +469,26 @@ onMounted(() => {
 }
 
 .order-abandon input {
-    width: 100px;
-    height: 28px;
-    padding: 0 6px;
+    width: 110px;
+    height: 30px;
+    padding: 0 7px;
     border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
+    border-radius: 7px;
+    background: var(--surface);
     color: var(--ink);
-    font-family: inherit;
+    font-family: var(--font-body);
     font-size: 11px;
+}
+
+.order-abandon input:focus {
+    border-color: var(--cobalt);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cobalt-wash);
 }
 
 .order-empty {
     display: block;
-    padding: 22px 0;
+    padding: 26px 0;
     color: var(--ink-3);
     text-align: center;
 }
@@ -476,7 +508,7 @@ onMounted(() => {
     gap: 8px;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 860px) {
     .orders-head {
         flex-direction: column;
         align-items: flex-start;
@@ -485,6 +517,15 @@ onMounted(() => {
     .orders-badge {
         align-self: flex-start;
         text-align: left;
+    }
+
+    .orders-panel {
+        padding: 14px;
+    }
+
+    .order-foot {
+        flex-direction: column;
+        align-items: flex-start;
     }
 }
 </style>

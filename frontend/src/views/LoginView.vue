@@ -140,7 +140,7 @@ async function submit() {
 .login-stage {
     min-height: 100vh;
     display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(420px, 0.88fr);
+    grid-template-columns: minmax(0, 1.08fr) minmax(420px, 0.92fr);
     background: var(--paper);
 }
 
@@ -151,8 +151,11 @@ async function submit() {
     flex-direction: column;
     justify-content: space-between;
     gap: 36px;
-    padding: clamp(28px, 5vw, 64px);
-    background: var(--ink);
+    padding: clamp(30px, 5vw, 64px);
+    background:
+        radial-gradient(circle at 82% 14%, rgba(197, 206, 255, 0.2), transparent 34%),
+        radial-gradient(circle at 12% 88%, rgba(181, 138, 68, 0.14), transparent 30%),
+        linear-gradient(155deg, #12261f 0%, #18362b 58%, #10221c 100%);
     color: var(--paper);
 }
 
@@ -161,22 +164,24 @@ async function submit() {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background-image:
-        repeating-linear-gradient(118deg, transparent 0 11px, rgba(231, 238, 232, 0.045) 11px 12px),
-        radial-gradient(circle at 82% 12%, rgba(170, 181, 255, 0.18), transparent 34%);
+    background-image: repeating-linear-gradient(
+        118deg,
+        transparent 0 13px,
+        rgba(243, 240, 231, 0.035) 13px 14px
+    );
 }
 
 .poster::after {
     content: "FLASH / LEDGER / 2026";
     position: absolute;
     top: 50%;
-    right: 16px;
+    right: 18px;
     transform: translateY(-50%);
     writing-mode: vertical-rl;
     font-family: var(--font-num);
     font-size: 9px;
     letter-spacing: 0.28em;
-    color: rgba(231, 238, 232, 0.32);
+    color: rgba(243, 240, 231, 0.28);
 }
 
 .poster-top,
@@ -186,7 +191,7 @@ async function submit() {
     display: flex;
     justify-content: space-between;
     gap: 20px;
-    color: rgba(231, 238, 232, 0.58);
+    color: rgba(243, 240, 231, 0.55);
     font-size: 10px;
     letter-spacing: 0.1em;
 }
@@ -194,7 +199,7 @@ async function submit() {
 .poster-copy {
     position: relative;
     z-index: 1;
-    max-width: 640px;
+    max-width: 650px;
 }
 
 .poster-kicker {
@@ -202,39 +207,40 @@ async function submit() {
 }
 
 .poster h1 {
-    margin-top: 16px;
-    font-size: clamp(44px, 5.6vw, 78px);
-    line-height: 1.02;
-    color: var(--paper);
-    letter-spacing: -0.035em;
+    margin-top: 18px;
+    font-size: clamp(44px, 5.4vw, 76px);
+    line-height: 1.04;
+    color: #fffdf8;
+    letter-spacing: -0.03em;
 }
 
 .poster-lede {
-    max-width: 40ch;
+    max-width: 44ch;
     margin-top: 22px;
-    color: rgba(231, 238, 232, 0.68);
+    color: rgba(243, 240, 231, 0.68);
     font-size: 14px;
-    line-height: 1.8;
+    line-height: 1.85;
 }
 
 .specimen {
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: 84px minmax(0, 1fr) 130px;
-    width: min(520px, 100%);
-    min-height: 118px;
-    background: var(--paper);
+    grid-template-columns: 88px minmax(0, 1fr) 136px;
+    width: min(540px, 100%);
+    min-height: 124px;
+    border-radius: 14px;
+    background: var(--paper-2);
     color: var(--ink);
-    transform: rotate(-2deg);
-    box-shadow: 10px 10px 0 rgba(0, 0, 0, 0.22);
+    transform: rotate(-1.6deg);
+    box-shadow: 14px 18px 0 rgba(0, 0, 0, 0.16), 0 24px 50px -24px rgba(0, 0, 0, 0.55);
 }
 
 .specimen-stub {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 12px;
+    padding: 13px 12px;
     border-right: 1px dashed var(--line-strong);
     color: var(--ink-2);
     font-size: 9px;
@@ -246,7 +252,7 @@ async function submit() {
     flex-direction: column;
     justify-content: center;
     gap: 4px;
-    padding: 14px 16px;
+    padding: 15px 18px;
 }
 
 .specimen-shop {
@@ -256,7 +262,7 @@ async function submit() {
 
 .specimen-body strong {
     font-family: var(--font-display);
-    font-size: 26px;
+    font-size: 27px;
     font-weight: 600;
 }
 
@@ -282,16 +288,17 @@ async function submit() {
 
 .specimen-price {
     font-family: var(--font-num);
-    font-size: 40px;
+    font-size: 42px;
     line-height: 1;
 }
 
 .specimen-stamp {
     position: absolute;
-    right: 10px;
-    bottom: 12px;
-    padding: 2px 5px;
+    right: 11px;
+    bottom: 13px;
+    padding: 2px 6px;
     border: 1px solid var(--stamp);
+    border-radius: 4px;
     color: var(--stamp);
     font-family: var(--font-num);
     font-size: 9px;
@@ -303,24 +310,31 @@ async function submit() {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: clamp(28px, 5vw, 64px);
-    background: var(--paper-2);
-    border-left: 1px solid var(--line-strong);
+    padding: clamp(24px, 4vw, 56px);
+    background:
+        radial-gradient(circle at 90% 8%, rgba(181, 138, 68, 0.12), transparent 28%),
+        var(--paper);
 }
 
 .login-inner {
-    width: min(370px, 100%);
+    width: min(430px, 100%);
+    padding: clamp(26px, 3.4vw, 42px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
 }
 
 .login-brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: clamp(44px, 8vh, 92px);
+    margin-bottom: clamp(28px, 5vh, 48px);
 }
 
 .login-brand .brand-mark {
-    color: var(--ink);
+    background: var(--forest);
+    color: var(--paper);
 }
 
 .login-brand div {
@@ -331,7 +345,7 @@ async function submit() {
 
 .login-brand strong {
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 600;
 }
 
@@ -342,25 +356,32 @@ async function submit() {
 }
 
 .login-heading h2 {
-    margin-top: 9px;
-    font-size: 38px;
+    margin-top: 10px;
+    font-size: clamp(28px, 3vw, 36px);
 }
 
 .login-heading .muted {
-    margin-top: 12px;
+    margin-top: 10px;
     font-size: 13px;
+    line-height: 1.7;
 }
 
 .login-form {
     display: grid;
-    gap: 18px;
-    margin-top: 30px;
+    gap: 16px;
+    margin-top: 26px;
+}
+
+.login-form .field span {
+    color: var(--ink-2);
+    font-weight: 500;
 }
 
 .login-error {
-    padding: 9px 12px;
+    padding: 10px 12px;
     border-left: 3px solid var(--stamp);
-    background: rgba(192, 57, 43, 0.07);
+    border-radius: 6px;
+    background: var(--stamp-wash);
     color: var(--stamp);
     font-size: 12px;
 }
@@ -368,6 +389,7 @@ async function submit() {
 .login-submit {
     margin-top: 4px;
     min-height: 48px;
+    border-radius: 10px;
     font-size: 14px;
 }
 
@@ -375,33 +397,33 @@ async function submit() {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    margin-top: 26px;
+    margin-top: 24px;
     padding-top: 14px;
     border-top: 1px solid var(--line);
     color: var(--ink-2);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
 }
 
 .login-note {
-    margin-top: 28px;
+    margin-top: 18px;
     color: var(--ink-3);
     font-size: 11px;
-    line-height: 1.7;
+    line-height: 1.75;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px) {
     .login-stage {
         grid-template-columns: 1fr;
     }
 
     .poster {
-        min-height: 46vh;
-        padding: 28px 24px 36px;
+        min-height: 42vh;
+        padding: 30px 24px 38px;
     }
 
     .poster h1 {
-        font-size: clamp(38px, 10vw, 54px);
+        font-size: clamp(38px, 9vw, 56px);
     }
 
     .poster-lede {
@@ -413,13 +435,17 @@ async function submit() {
     }
 
     .login-panel {
-        padding: 38px 24px 48px;
-        border-left: 0;
-        border-top: 1px solid var(--line-strong);
+        padding: 26px 18px 44px;
+        align-items: flex-start;
+    }
+
+    .login-inner {
+        width: min(460px, 100%);
+        margin: 0 auto;
     }
 
     .login-brand {
-        margin-bottom: 36px;
+        margin-bottom: 28px;
     }
 }
 
@@ -430,7 +456,11 @@ async function submit() {
     }
 
     .login-heading h2 {
-        font-size: 32px;
+        font-size: 28px;
+    }
+
+    .login-inner {
+        padding: 24px 20px;
     }
 }
 </style>

@@ -24,9 +24,9 @@ import { toastState, dismissToast } from '../lib/ui';
 .toast-stack {
     position: fixed;
     bottom: 24px;
-    right: 20px;
+    right: 24px;
     z-index: 120;
-    width: min(340px, calc(100vw - 32px));
+    width: min(360px, calc(100vw - 32px));
     display: grid;
     gap: 8px;
     pointer-events: none;
@@ -37,37 +37,42 @@ import { toastState, dismissToast } from '../lib/ui';
     align-items: flex-start;
     gap: 10px;
     padding: 12px 14px;
-    border: 1px solid var(--line-strong);
-    border-left: 3px solid var(--cobalt);
-    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
     color: var(--ink);
-    box-shadow: 6px 6px 0 rgba(16, 32, 28, 0.08);
+    box-shadow: var(--shadow-md);
     pointer-events: auto;
     font-size: 13px;
 }
 
-.toast-error {
-    border-left-color: var(--stamp);
-}
-
-.toast-success {
-    border-left-color: var(--cobalt);
-}
-
 .toast-mark {
-    font-family: var(--font-num);
-    font-size: 16px;
-    line-height: 1.2;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--cobalt-wash);
     color: var(--cobalt);
+    font-family: var(--font-num);
+    font-size: 15px;
+    line-height: 1;
 }
 
 .toast-error .toast-mark {
+    background: var(--stamp-wash);
     color: var(--stamp);
+}
+
+.toast-success .toast-mark {
+    background: rgba(35, 122, 93, 0.1);
+    color: var(--green);
 }
 
 .toast-text {
     flex: 1;
-    line-height: 1.45;
+    line-height: 1.5;
     word-break: break-word;
 }
 
@@ -76,9 +81,9 @@ import { toastState, dismissToast } from '../lib/ui';
     background: transparent;
     color: var(--ink-3);
     cursor: pointer;
-    font-size: 15px;
-    line-height: 1;
-    padding: 0;
+    font-size: 16px;
+    line-height: 1.2;
+    padding: 0 2px;
 }
 
 .toast-close:hover {

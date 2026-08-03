@@ -109,8 +109,11 @@ class VoucherEditApiTest {
         assertOk(postJson(merchant.token(), "/api/v1/merchant/voucher/" + id + "/publish",
                 Map.of("action", "UNPUBLISH")));
 
+        LocalDateTime begin = LocalDateTime.now().withNano(0).plusHours(1);
+        LocalDateTime end = begin.plusDays(1);
+        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
         Map<String, Object> body = updateBody("编辑后秒杀券", "新副标题", "新规则",
-                8.80, 30.00, "2026-12-20T10:00:00", "2026-12-22T10:00:00");
+                8.80, 30.00, begin.format(formatter), end.format(formatter));
         // 越权字段必须被忽略
         body.put("stock", 999);
         body.put("type", 0);
@@ -133,8 +136,8 @@ class VoucherEditApiTest {
         assertEquals("新规则", row.get("rules"));
         assertEquals(0, new BigDecimal("8.80").compareTo((BigDecimal) row.get("pay_value")));
         assertEquals(0, new BigDecimal("30.00").compareTo((BigDecimal) row.get("actual_value")));
-        assertEquals(LocalDateTime.of(2026, 12, 20, 10, 0), row.get("begin_time"));
-        assertEquals(LocalDateTime.of(2026, 12, 22, 10, 0), row.get("end_time"));
+        assertEquals(begin, row.get("begin_time"));
+        assertEquals(end, row.get("end_time"));
         assertEquals(1, ((Number) row.get("type")).intValue());
         assertEquals(1L, ((Number) row.get("shop_id")).longValue());
         assertEquals(2, ((Number) row.get("status")).intValue());
@@ -145,8 +148,8 @@ class VoucherEditApiTest {
         assertEquals(6, ((Number) seckill.get("init_stock")).intValue());
         assertEquals(6, ((Number) seckill.get("stock")).intValue());
         assertEquals(0, ((Number) seckill.get("sold")).intValue());
-        assertEquals(LocalDateTime.of(2026, 12, 20, 10, 0), seckill.get("begin_time"));
-        assertEquals(LocalDateTime.of(2026, 12, 22, 10, 0), seckill.get("end_time"));
+        assertEquals(begin, seckill.get("begin_time"));
+        assertEquals(end, seckill.get("end_time"));
 
         // 重新上架后详情应为新标题，且库存键按未售库存初始化
         assertOk(postJson(merchant.token(), "/api/v1/merchant/voucher/" + id + "/publish",
@@ -251,9 +254,12 @@ class VoucherEditApiTest {
         assertEquals(HttpStatus.OK, created.getStatusCode());
         long id = created.getBody().path("data").path("id").asLong();
 
+        LocalDateTime begin = LocalDateTime.now().withNano(0).plusHours(1);
+        LocalDateTime end = begin.plusDays(1);
+        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
         ResponseEntity<JsonNode> updated = putJson(admin.token(), "/api/v1/admin/voucher/" + id,
                 updateBody("管理员编辑后", "新副标题", "新规则", 12.50, 40.00,
-                        "2026-12-20T09:00:00", "2026-12-23T09:00:00"));
+                        begin.format(formatter), end.format(formatter)));
         assertEquals(HttpStatus.OK, updated.getStatusCode());
         JsonNode data = updated.getBody().path("data");
         assertEquals("管理员编辑后", data.path("title").asText());

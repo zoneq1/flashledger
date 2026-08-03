@@ -79,39 +79,41 @@ function open() {
 .ticket {
     position: relative;
     display: grid;
-    grid-template-columns: 88px minmax(0, 1fr) 184px;
-    min-height: 116px;
-    background: var(--paper-2);
-    border: 1px solid var(--line-strong);
+    grid-template-columns: 92px minmax(0, 1fr) 196px;
+    min-height: 124px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
     cursor: pointer;
-    transition: transform 200ms var(--ease), border-color 200ms var(--ease), background 200ms var(--ease);
+    box-shadow: var(--shadow-sm);
+    transition: transform 200ms var(--ease), border-color 200ms var(--ease), box-shadow 200ms var(--ease);
 }
 
 .ticket::before,
 .ticket::after {
     content: "";
     position: absolute;
-    left: 81px;
+    left: 84px;
     z-index: 2;
-    width: 14px;
-    height: 14px;
-    border: 1px solid var(--line-strong);
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--line);
     border-radius: 50%;
     background: var(--paper);
 }
 
 .ticket::before {
-    top: -7px;
+    top: -9px;
 }
 
 .ticket::after {
-    bottom: -7px;
+    bottom: -9px;
 }
 
 .ticket:hover {
-    transform: translateX(3px);
-    border-color: var(--ink);
-    background: #fbfdf9;
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-md);
 }
 
 .ticket-stub {
@@ -120,15 +122,16 @@ function open() {
     align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
-    padding: 14px 12px;
+    padding: 16px 13px;
     border-right: 1px dashed var(--line-strong);
-    background: rgba(220, 231, 223, 0.32);
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+    background: linear-gradient(180deg, rgba(233, 227, 213, 0.55), rgba(248, 245, 237, 0.7));
 }
 
 .ticket-stub .serial {
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    color: var(--ink-2);
+    font-size: 9px;
+    letter-spacing: 0.03em;
+    color: var(--ink-3);
 }
 
 .stub-type {
@@ -141,12 +144,12 @@ function open() {
     font-family: var(--font-num);
     font-size: 9px;
     letter-spacing: 0.16em;
-    color: var(--ink-3);
+    color: var(--ink-soft);
 }
 
 .ticket-main {
     min-width: 0;
-    padding: 16px 18px;
+    padding: 16px 20px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -155,7 +158,7 @@ function open() {
 
 .ticket-line {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
 }
@@ -166,16 +169,18 @@ function open() {
 }
 
 .ticket-tag {
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--cobalt-wash);
     color: var(--cobalt);
-    border-bottom: 1px solid var(--cobalt);
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.02em;
     white-space: nowrap;
 }
 
 .ticket h3 {
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 21px;
     font-weight: 600;
     overflow: hidden;
     display: -webkit-box;
@@ -197,9 +202,8 @@ function open() {
     display: flex;
     gap: 16px;
     color: var(--ink-3);
-    font-family: var(--font-num);
     font-size: 10px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
 }
 
 .ticket-value {
@@ -225,7 +229,7 @@ function open() {
 
 .price-line strong {
     font-family: var(--font-num);
-    font-size: 30px;
+    font-size: 31px;
     font-weight: 500;
     line-height: 1;
     letter-spacing: -0.02em;
@@ -265,31 +269,34 @@ function open() {
 }
 
 .ticket-cta {
+    align-self: flex-start;
     margin-top: 4px;
-    color: var(--ink);
-    font-size: 12px;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    text-decoration-color: var(--line-strong);
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 11px;
+    transition: color 180ms var(--ease), border-color 180ms var(--ease), background 180ms var(--ease);
 }
 
 .ticket:hover .ticket-cta {
+    border-color: var(--cobalt);
+    background: var(--cobalt-wash);
     color: var(--cobalt);
-    text-decoration-color: var(--cobalt);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 920px) {
     .ticket {
-        grid-template-columns: 78px minmax(0, 1fr) 160px;
+        grid-template-columns: 82px minmax(0, 1fr) 170px;
     }
 
     .ticket::before,
     .ticket::after {
-        left: 71px;
+        left: 74px;
     }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
     .ticket {
         grid-template-columns: 1fr;
     }
@@ -304,9 +311,10 @@ function open() {
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 9px 14px;
+        padding: 10px 14px;
         border-right: 0;
         border-bottom: 1px dashed var(--line-strong);
+        border-radius: var(--radius-md) var(--radius-md) 0 0;
     }
 
     .stub-type {
@@ -325,10 +333,6 @@ function open() {
 
     .price-line strong {
         font-size: 27px;
-    }
-
-    .ticket-cta {
-        align-self: flex-start;
     }
 }
 </style>

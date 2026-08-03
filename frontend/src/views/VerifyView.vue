@@ -223,15 +223,16 @@ async function revoke() {
 }
 
 .verify-head {
-    max-width: 760px;
-    padding-bottom: 30px;
-    border-bottom: 1px solid var(--line-strong);
+    max-width: 820px;
+    padding-bottom: 26px;
+    margin-bottom: 28px;
+    border-bottom: 1px solid var(--line);
 }
 
 .verify-head h1 {
-    margin-top: 14px;
-    font-size: clamp(38px, 5vw, 66px);
-    line-height: 1.04;
+    margin-top: 12px;
+    font-size: clamp(34px, 4vw, 52px);
+    line-height: 1.08;
 }
 
 .verify-head h1 em {
@@ -240,103 +241,145 @@ async function revoke() {
 }
 
 .verify-head .lede {
-    margin-top: 18px;
+    margin-top: 16px;
 }
 
 .verify-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.66fr);
-    gap: clamp(30px, 6vw, 80px);
+    grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.95fr);
+    gap: clamp(24px, 4vw, 48px);
     align-items: start;
-    margin-top: 42px;
 }
 
 .verify-form {
-    max-width: 520px;
-    padding: 24px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
+    max-width: none;
+    padding: 26px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
 }
 
 .form-head {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     gap: 16px;
     padding-bottom: 16px;
     border-bottom: 1px solid var(--line);
 }
 
 .desk-status {
-    color: var(--stamp);
-    font-family: var(--font-num);
-    font-size: 10px;
-    letter-spacing: 0.08em;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: rgba(35, 122, 93, 0.08);
+    color: var(--green);
+    font-size: 11px;
+}
+
+.desk-status::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
 }
 
 .code-field {
     display: block;
-    margin-top: 24px;
+    margin-top: 20px;
 }
 
-.code-field span {
-    color: var(--ink-3);
-    font-size: 11px;
+.code-field > span {
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 500;
 }
 
 .code-field input {
     display: block;
     width: 100%;
-    height: 76px;
+    height: 72px;
     margin-top: 8px;
-    padding: 0 18px;
+    padding: 0 16px;
     border: 1px solid var(--line-strong);
-    background: transparent;
+    border-radius: 12px;
+    background: var(--surface-2);
     color: var(--ink);
     font-family: var(--font-num);
     font-size: 26px;
     letter-spacing: 0.18em;
     text-align: center;
     text-transform: uppercase;
+    transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
 }
 
 .code-field select {
     display: block;
     width: 100%;
-    height: 48px;
+    height: 46px;
     margin-top: 8px;
     padding: 0 12px;
     border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
+    border-radius: 10px;
+    background: var(--surface);
     color: var(--ink);
-    font-family: inherit;
+    font-family: var(--font-body);
     font-size: 14px;
 }
 
+.code-field input:focus,
 .code-field select:focus {
     border-color: var(--cobalt);
-    outline: 1px solid var(--cobalt);
-    outline-offset: 0;
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cobalt-wash);
 }
 
 .locked-shop {
     display: flex;
     align-items: center;
-    height: 48px;
+    height: 46px;
     margin-top: 8px;
     padding: 0 12px;
     border: 1px solid var(--line);
-    background: var(--paper);
+    border-radius: 10px;
+    background: var(--surface-2);
     color: var(--ink);
     font-size: 14px;
 }
 
+.code-help {
+    margin-top: 9px;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 1.65;
+}
+
+.verify-error {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--stamp);
+    border-radius: 0 8px 8px 0;
+    background: var(--stamp-wash);
+    color: var(--stamp);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
 .verify-result {
     margin-top: 16px;
-    padding: 14px;
-    border: 1px solid var(--line-strong);
-    border-left: 3px solid var(--cobalt);
-    background: rgba(40, 84, 160, 0.05);
+    padding: 16px;
+    border: 1px solid rgba(35, 122, 93, 0.25);
+    border-left: 0;
+    border-radius: 12px;
+    background: rgba(35, 122, 93, 0.06);
+}
+
+.verify-result .kicker {
+    color: var(--green);
 }
 
 .verify-result dl {
@@ -362,32 +405,14 @@ async function revoke() {
     text-align: right;
 }
 
-.code-field input:focus {
-    border-color: var(--cobalt);
-    outline: 1px solid var(--cobalt);
-    outline-offset: 0;
-}
-
-.code-help {
-    margin-top: 9px;
-    color: var(--ink-3);
-    font-size: 11px;
-    line-height: 1.6;
-}
-
-.verify-error {
-    margin-top: 14px;
-    padding: 9px 12px;
-    border-left: 3px solid var(--stamp);
-    background: rgba(192, 57, 43, 0.07);
-    color: var(--stamp);
-    font-size: 12px;
-    line-height: 1.6;
+.verify-result .btn {
+    margin-top: 12px;
 }
 
 .verify-submit {
-    min-height: 50px;
-    margin-top: 20px;
+    min-height: 48px;
+    margin-top: 18px;
+    border-radius: 10px;
 }
 
 .form-foot {
@@ -399,33 +424,47 @@ async function revoke() {
     border-top: 1px solid var(--line);
     color: var(--ink-3);
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
 }
 
 .verify-manual {
-    padding-top: 4px;
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .verify-manual ol {
     display: grid;
     gap: 0;
-    margin-top: 18px;
+    margin-top: 14px;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--line-strong);
 }
 
 .verify-manual li {
     display: grid;
-    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-columns: 30px minmax(0, 1fr);
     gap: 12px;
-    padding: 16px 0;
+    padding: 14px 0;
     border-bottom: 1px solid var(--line);
 }
 
+.verify-manual li:last-child {
+    border-bottom: 0;
+}
+
 .verify-manual li .num {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 26px;
+    border-radius: 8px;
+    background: var(--cobalt-wash);
     color: var(--cobalt);
-    font-size: 11px;
+    font-size: 10px;
+    font-weight: 600;
 }
 
 .verify-manual strong {
@@ -440,18 +479,20 @@ async function revoke() {
 }
 
 .manual-note {
-    margin-top: 20px;
-    padding: 13px 14px;
-    border-left: 2px solid var(--line-strong);
-    color: var(--ink-3);
-    font-size: 11px;
-    line-height: 1.7;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-left: 3px solid var(--cobalt-light);
+    border-radius: 0 8px 8px 0;
+    background: var(--surface-2);
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 1.75;
 }
 
 @media (max-width: 900px) {
     .verify-grid {
         grid-template-columns: 1fr;
-        gap: 34px;
+        gap: 24px;
     }
 
     .verify-form {
@@ -459,14 +500,18 @@ async function revoke() {
     }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 540px) {
     .verify-form {
         padding: 18px;
     }
 
     .code-field input {
-        height: 64px;
-        font-size: 30px;
+        height: 62px;
+        font-size: 28px;
+    }
+
+    .verify-manual {
+        padding: 18px;
     }
 }
 </style>

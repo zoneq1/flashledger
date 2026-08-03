@@ -966,16 +966,15 @@ onMounted(async () => {
 .merchant-head {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 28px;
-    padding-bottom: 30px;
-    border-bottom: 1px solid var(--line-strong);
+    align-items: flex-end;
+    gap: 24px;
+    margin-bottom: 20px;
 }
 
 .merchant-head h1 {
-    margin-top: 14px;
-    font-size: clamp(38px, 5vw, 64px);
-    line-height: 1.04;
+    margin-top: 10px;
+    font-size: clamp(32px, 3.6vw, 44px);
+    line-height: 1.08;
 }
 
 .merchant-head h1 em {
@@ -984,54 +983,88 @@ onMounted(async () => {
 }
 
 .merchant-head .lede {
-    margin-top: 18px;
-    max-width: 58ch;
+    max-width: 640px;
+    margin-top: 12px;
 }
 
 .merchant-badge {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 10px;
+    gap: 5px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.merchant-badge .num {
     color: var(--ink-3);
     font-size: 10px;
     letter-spacing: 0.08em;
-    white-space: nowrap;
 }
 
 .merchant-filter {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 16px;
-    margin-top: 26px;
+    gap: 12px;
+    margin: 0 0 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.merchant-panel .merchant-filter {
+    margin: 14px 0 0;
+    background: var(--surface-2);
+    box-shadow: none;
 }
 
 .merchant-filter label {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 140px;
     color: var(--ink-3);
     font-size: 11px;
 }
 
 .merchant-filter input,
 .merchant-filter select {
-    height: 38px;
+    height: 36px;
     padding: 0 10px;
     border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: var(--paper-2);
+    border-radius: 8px;
+    background: var(--surface);
     color: var(--ink);
-    font-family: inherit;
-    font-size: 13px;
+    font-family: var(--font-body);
+    font-size: 12px;
+    transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+.merchant-filter input:focus,
+.merchant-filter select:focus {
+    border-color: var(--cobalt);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cobalt-wash);
+}
+
+.merchant-filter .btn {
+    min-height: 36px;
+    align-self: flex-end;
 }
 
 .merchant-panel {
-    margin-top: 28px;
-    padding: 22px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
+    margin-top: 18px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .panel-head {
@@ -1039,48 +1072,72 @@ onMounted(async () => {
     justify-content: space-between;
     align-items: flex-start;
     gap: 16px;
+    margin-bottom: 16px;
     padding-bottom: 14px;
     border-bottom: 1px solid var(--line);
 }
 
-.panel-head .kicker {
-    display: block;
-    margin-top: 4px;
-    font-size: 10px;
+.panel-head h2 {
+    margin: 4px 0 0;
+    font-family: var(--font-body);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
 }
 
-.panel-head code {
+.panel-head .kicker {
+    font-size: 9px;
+}
+
+.panel-head .num {
     color: var(--ink-3);
-    font-family: var(--font-num);
     font-size: 10px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
 }
 
 .merchant-error {
     margin-top: 14px;
-    padding: 9px 12px;
+    padding: 10px 12px;
     border-left: 3px solid var(--stamp);
-    background: rgba(192, 57, 43, 0.07);
+    border-radius: 0 8px 8px 0;
+    background: var(--stamp-wash);
     color: var(--stamp);
     font-size: 12px;
+    line-height: 1.65;
 }
 
 .merchant-hint {
-    margin-top: 14px;
-    color: var(--ink-2);
+    margin-top: 10px;
+    color: var(--ink-3);
     font-size: 12px;
+    line-height: 1.7;
 }
 
 .daily-card {
-    margin-top: 16px;
+    margin-top: 14px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--surface), var(--surface-2));
 }
 
 .daily-meta {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
     color: var(--ink-2);
     font-size: 12px;
+}
+
+.daily-meta .num {
+    color: var(--ink-3);
+    font-size: 11px;
 }
 
 .daily-grid {
@@ -1091,60 +1148,80 @@ onMounted(async () => {
 }
 
 .daily-grid span {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
     color: var(--ink-3);
     font-size: 11px;
+    line-height: 1.6;
 }
 
 .daily-grid strong {
+    display: block;
+    margin-top: 4px;
     color: var(--ink);
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 1.2;
 }
 
 .daily-grid-commission {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-top: 10px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--line-strong);
 }
 
-.flow-table {
-    margin-top: 14px;
-    font-size: 12px;
-}
-
-.wallet-table .flow-row {
-    grid-template-columns: minmax(140px, 1.4fr) minmax(90px, 0.7fr) 100px minmax(160px, 1.6fr);
+.flow-table,
+.voucher-table {
+    margin-top: 16px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
 }
 
 .flow-row {
     display: grid;
-    grid-template-columns: minmax(150px, 1.6fr) 80px 76px repeat(4, minmax(110px, 1fr)) 88px;
-    gap: 12px;
+    grid-template-columns:
+        minmax(180px, 2fr) 90px 90px 140px 140px 140px 140px
+        minmax(90px, 1fr);
     align-items: center;
-    padding: 10px 0;
+    gap: 12px;
+    min-width: 1100px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 12px;
 }
 
-.flow-head {
+.flow-row:last-child {
+    border-bottom: 0;
+}
+
+.flow-row.flow-head {
+    background: var(--surface-2);
     color: var(--ink-3);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+}
+
+.flow-row.flow-empty {
+    display: block;
+    padding: 22px;
+    color: var(--ink-3);
+    text-align: center;
 }
 
 .flow-order {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
 }
 
 .flow-order strong {
     overflow: hidden;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
 }
 
 .flow-order small {
@@ -1152,53 +1229,64 @@ onMounted(async () => {
     font-size: 10px;
 }
 
-.flow-empty {
-    display: block;
-    padding: 18px 0;
-    color: var(--ink-3);
-    text-align: center;
+.flow-row .num {
+    color: var(--ink-2);
+    font-size: 11px;
+}
+
+.wallet-table .flow-row {
+    grid-template-columns: 150px 100px 100px minmax(200px, 1fr);
+    min-width: 560px;
 }
 
 .flow-foot {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
-    margin-top: 14px;
+    margin-top: 12px;
     color: var(--ink-3);
     font-size: 11px;
+}
+
+.flow-foot code {
+    font-size: 10px;
+    color: var(--ink-3);
+    letter-spacing: 0.02em;
 }
 
 .flow-actions {
     display: flex;
     gap: 8px;
-}
-
-.voucher-table {
-    margin-top: 14px;
-    border-top: 1px solid var(--line-strong);
-    font-size: 12px;
+    flex-wrap: wrap;
 }
 
 .voucher-row {
     display: grid;
-    grid-template-columns: minmax(160px, 1.7fr) minmax(130px, 1fr) minmax(170px, 1.4fr) auto;
-    gap: 12px;
+    grid-template-columns: minmax(200px, 2fr) 160px 170px minmax(140px, 1fr);
     align-items: center;
-    padding: 10px 0;
+    gap: 12px;
+    min-width: 760px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--line);
     color: var(--ink-2);
+    font-size: 12px;
 }
 
-.voucher-head-row {
+.voucher-row:last-child {
+    border-bottom: 0;
+}
+
+.voucher-row.voucher-head-row {
+    background: var(--surface-2);
     color: var(--ink-3);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
 }
 
-.voucher-empty {
+.voucher-row.voucher-empty {
     display: block;
-    padding: 18px 0;
+    padding: 22px;
     color: var(--ink-3);
     text-align: center;
 }
@@ -1206,14 +1294,15 @@ onMounted(async () => {
 .voucher-name {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
 }
 
 .voucher-name strong {
     overflow: hidden;
     color: var(--ink);
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1221,71 +1310,91 @@ onMounted(async () => {
 .voucher-name small {
     color: var(--ink-3);
     font-size: 10px;
+    line-height: 1.55;
+}
+
+.voucher-row .num {
+    font-size: 11px;
 }
 
 .voucher-time {
-    line-height: 1.5;
+    color: var(--ink-3);
+    font-size: 10px;
+    line-height: 1.65;
 }
 
 .voucher-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    justify-content: flex-end;
+    gap: 6px;
 }
 
 .diff-list {
+    display: grid;
+    gap: 6px;
     margin: 14px 0 0;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--line);
 }
 
 .diff-list li {
     display: flex;
     justify-content: space-between;
-    gap: 10px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
+    gap: 12px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
     color: var(--ink-2);
     font-size: 11px;
 }
 
-.diff-list .num {
-    overflow: hidden;
+.diff-list li .num {
     color: var(--ink-3);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 10px;
 }
 
 @media (max-width: 900px) {
     .merchant-head {
         flex-direction: column;
-        gap: 12px;
+        align-items: flex-start;
     }
 
     .merchant-badge {
         align-items: flex-start;
     }
 
-    .daily-grid {
+    .merchant-panel {
+        padding: 18px;
+    }
+
+    .daily-grid,
+    .daily-grid-commission {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .flow-table {
-        overflow-x: auto;
+    .merchant-filter label {
+        flex: 1 1 150px;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 640px) {
+    .panel-head h2 {
+        font-size: 19px;
     }
 
-    .flow-row {
-        min-width: 820px;
+    .merchant-filter {
+        padding: 12px;
     }
 
-    .voucher-table {
-        overflow-x: auto;
+    .merchant-panel .merchant-filter {
+        padding: 12px;
     }
 
-    .voucher-row {
-        min-width: 760px;
+    .daily-grid,
+    .daily-grid-commission {
+        grid-template-columns: 1fr;
     }
 }
 </style>

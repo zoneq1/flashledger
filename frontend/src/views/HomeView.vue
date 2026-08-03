@@ -132,7 +132,7 @@ onMounted(load);
             </div>
 
             <footer class="desk-foot">
-                <span>W4 继续接入：核销、结算、对账</span>
+                <span>秒杀 · 支付 · 核销 · 退款 · 结算 · 对账</span>
                 <span class="num">FL / CLEARING / 2026</span>
             </footer>
         </template>
@@ -157,17 +157,17 @@ onMounted(load);
 
 .desk-head {
     display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(260px, 0.7fr);
-    gap: clamp(32px, 6vw, 88px);
+    grid-template-columns: minmax(0, 1.32fr) minmax(280px, 0.68fr);
+    gap: clamp(30px, 5vw, 72px);
     align-items: end;
-    padding-bottom: clamp(28px, 4vw, 44px);
-    border-bottom: 1px solid var(--line-strong);
+    padding-bottom: clamp(28px, 3.6vw, 40px);
+    border-bottom: 1px solid var(--line);
 }
 
 .desk-copy h1 {
     margin-top: 14px;
-    font-size: clamp(38px, 5.6vw, 72px);
-    line-height: 1.03;
+    font-size: clamp(38px, 5vw, 64px);
+    line-height: 1.06;
 }
 
 .desk-copy h1 em {
@@ -176,25 +176,39 @@ onMounted(load);
 }
 
 .desk-copy .lede {
-    margin-top: 18px;
+    margin-top: 16px;
 }
 
 .desk-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     margin-top: 16px;
-    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--cobalt-wash);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.desk-link:hover {
+    background: var(--cobalt);
+    color: #fff;
+    text-decoration: none;
 }
 
 .desk-tape {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    border-top: 1px solid var(--line-strong);
-    border-left: 1px solid var(--line);
+    gap: 10px;
 }
 
 .desk-tape div {
-    padding: 14px 14px 12px;
-    border-right: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .desk-tape dt {
@@ -203,7 +217,7 @@ onMounted(load);
 }
 
 .desk-tape dd {
-    margin-top: 3px;
+    margin-top: 4px;
     font-family: var(--font-num);
     font-size: 26px;
     line-height: 1.1;
@@ -211,55 +225,63 @@ onMounted(load);
 }
 
 .shop-block {
-    margin-top: 38px;
+    margin-top: 36px;
 }
 
 .shop-head {
     display: flex;
-    align-items: baseline;
-    gap: 14px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--line-strong);
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
 }
 
 .shop-index {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--cobalt-wash);
     color: var(--cobalt);
-    font-size: 11px;
-    letter-spacing: 0.1em;
+    font-size: 10px;
+    letter-spacing: 0.06em;
 }
 
 .shop-title {
     display: flex;
     align-items: baseline;
-    gap: 14px;
+    gap: 6px 14px;
     flex-wrap: wrap;
 }
 
 .shop-title h2 {
-    font-size: clamp(22px, 2.4vw, 30px);
+    font-size: clamp(21px, 2.1vw, 27px);
 }
 
 .shop-title p {
     color: var(--ink-3);
-    font-family: var(--font-num);
-    font-size: 10px;
-    letter-spacing: 0.06em;
+    font-size: 11px;
+    letter-spacing: 0.02em;
 }
 
 .shop-count {
     margin-left: auto;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
     color: var(--ink-3);
     font-size: 11px;
 }
 
 .ticket-stack-list {
     display: grid;
-    gap: 10px;
-    margin-top: 12px;
+    gap: 14px;
+    margin-top: 16px;
 }
 
 .shop-empty {
-    margin-top: 12px;
+    margin-top: 14px;
     padding: 28px 16px;
 }
 
@@ -267,45 +289,29 @@ onMounted(load);
     display: flex;
     justify-content: space-between;
     gap: 20px;
-    margin-top: 52px;
-    padding-top: 14px;
+    margin-top: 48px;
+    padding-top: 16px;
     border-top: 1px solid var(--line);
     color: var(--ink-3);
     font-size: 10px;
     letter-spacing: 0.06em;
 }
 
-.error-box {
-    padding: 34px 28px;
-    border: 1px solid var(--line-strong);
-    border-left: 3px solid var(--stamp);
-    background: rgba(246, 249, 244, 0.55);
-}
-
-.error-box h2 {
-    margin: 6px 0 8px;
-}
-
-.error-box p {
-    color: var(--ink-2);
-    margin-bottom: 18px;
-}
-
-@media (max-width: 900px) {
+@media (max-width: 980px) {
     .desk-head {
         grid-template-columns: 1fr;
-        gap: 28px;
+        gap: 26px;
         align-items: start;
     }
 
     .desk-tape {
-        max-width: 460px;
+        max-width: 520px;
     }
 }
 
 @media (max-width: 640px) {
     .desk-copy h1 {
-        font-size: clamp(36px, 12vw, 50px);
+        font-size: clamp(36px, 11vw, 50px);
     }
 
     .shop-head {
@@ -320,6 +326,7 @@ onMounted(load);
     .shop-count {
         margin-left: 0;
         width: 100%;
+        text-align: center;
     }
 
     .desk-foot {

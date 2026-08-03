@@ -56,28 +56,29 @@ function close(value) {
     display: grid;
     place-items: center;
     padding: 20px;
-    background: rgba(16, 32, 28, 0.52);
-    backdrop-filter: blur(2px);
+    background: rgba(18, 38, 31, 0.52);
+    backdrop-filter: blur(4px);
 }
 
 .confirm {
-    width: min(430px, 100%);
-    padding: 26px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper-2);
-    box-shadow: 10px 10px 0 rgba(16, 32, 28, 0.12);
+    width: min(440px, 100%);
+    padding: 28px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
 }
 
 .confirm h2 {
     margin-top: 8px;
-    font-size: 28px;
+    font-size: 26px;
 }
 
 .confirm-message {
     margin-top: 12px;
     color: var(--ink-2);
     font-size: 13px;
-    line-height: 1.7;
+    line-height: 1.75;
 }
 
 .confirm-actions {
@@ -85,16 +86,5 @@ function close(value) {
     justify-content: flex-end;
     gap: 10px;
     margin-top: 24px;
-}
-
-.btn-danger {
-    border-color: var(--stamp);
-    background: var(--stamp);
-    color: #fff;
-}
-
-.btn-danger:hover {
-    border-color: var(--ink);
-    background: var(--ink);
 }
 </style>

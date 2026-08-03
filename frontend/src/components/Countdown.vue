@@ -61,12 +61,17 @@ const ended = computed(() => Number.isFinite(end.value) && remaining.value <= 0)
 <style scoped>
 .countdown {
     display: inline-block;
-    font-size: 18px;
-    letter-spacing: 0.06em;
+    padding: 2px 9px;
+    border-radius: 7px;
+    background: var(--cobalt-wash);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     color: var(--cobalt);
 }
 
 .countdown.is-ended {
+    background: var(--surface-2);
     color: var(--ink-3);
 }
 </style>

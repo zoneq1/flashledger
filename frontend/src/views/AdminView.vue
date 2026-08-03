@@ -1101,16 +1101,15 @@ async function confirmDaily() {
 .admin-head {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 28px;
-    padding-bottom: 30px;
-    border-bottom: 1px solid var(--line-strong);
+    align-items: flex-end;
+    gap: 24px;
+    margin-bottom: 20px;
 }
 
 .admin-head h1 {
-    margin-top: 14px;
-    font-size: clamp(38px, 5vw, 64px);
-    line-height: 1.04;
+    margin-top: 10px;
+    font-size: clamp(32px, 3.6vw, 44px);
+    line-height: 1.08;
 }
 
 .admin-head h1 em {
@@ -1119,480 +1118,563 @@ async function confirmDaily() {
 }
 
 .admin-head .lede {
-    margin-top: 18px;
-    max-width: 58ch;
+    max-width: 640px;
+    margin-top: 12px;
 }
 
 .admin-badge {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 10px;
+    gap: 5px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.admin-badge .num {
     color: var(--ink-3);
     font-size: 10px;
     letter-spacing: 0.08em;
-    white-space: nowrap;
 }
 
 .admin-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 24px;
-    margin-top: 34px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+}
+
+.admin-grid > * {
+    min-width: 0;
 }
 
 .ledger-module {
-    display: flex;
-    flex-direction: column;
-    min-height: 320px;
-    padding: 18px 18px 16px;
-    border: 1px solid var(--line-strong);
-    border-top: 3px solid var(--ink);
-    background: var(--paper-2);
-}
-
-.ledger-module-live {
-    border-top-color: var(--cobalt);
+    position: relative;
+    padding: 24px 26px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
 .module-head {
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
 }
 
 .module-no {
-    color: var(--cobalt);
-    font-size: 11px;
-    letter-spacing: 0.1em;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 12px;
+    font-weight: 500;
 }
 
 .module-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     flex: 1;
+    min-width: 0;
 }
 
 .module-title h2 {
-    font-size: 22px;
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
 }
 
 .module-title .kicker {
+    order: 2;
+    width: 100%;
     font-size: 9px;
 }
 
 .module-status {
-    padding: 2px 6px;
-    border: 1px solid var(--line-strong);
-    color: var(--ink-3);
-    font-family: var(--font-num);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: rgba(35, 122, 93, 0.08);
+    color: var(--green);
+    font-size: 10px;
+    letter-spacing: 0.02em;
 }
 
-.module-status-live {
-    border-color: var(--cobalt);
-    color: var(--cobalt);
+.module-status::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
 }
 
 .module-desc {
-    min-height: 62px;
-    margin-top: 14px;
+    margin: 0 0 16px;
     color: var(--ink-2);
+    font-size: 12px;
+    line-height: 1.75;
+}
+
+.settle-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.settle-form label,
+.voucher-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 150px;
+    color: var(--ink-3);
+    font-size: 11px;
+}
+
+.settle-form input,
+.settle-form select,
+.voucher-form input,
+.voucher-form select,
+.voucher-form textarea,
+.reconcile-field input,
+.merchant-row select,
+.merchant-row input {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 12px;
+    transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+.voucher-form textarea {
+    height: auto;
+    min-height: 76px;
+    padding: 10px;
+    resize: vertical;
+}
+
+.settle-form input:focus,
+.settle-form select:focus,
+.voucher-form input:focus,
+.voucher-form select:focus,
+.voucher-form textarea:focus,
+.reconcile-field input:focus,
+.merchant-row select:focus,
+.merchant-row input:focus {
+    border-color: var(--cobalt);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cobalt-wash);
+}
+
+.settle-form .btn {
+    min-height: 36px;
+    align-self: flex-end;
+}
+
+.settle-error {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--stamp);
+    border-radius: 0 8px 8px 0;
+    background: var(--stamp-wash);
+    color: var(--stamp);
+    font-size: 12px;
+    line-height: 1.65;
+}
+
+.settle-hint {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--ink-3);
     font-size: 12px;
     line-height: 1.7;
 }
 
-.settle-form {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 4px;
+.settle-result {
+    margin-top: 16px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--surface), var(--surface-2));
 }
 
-.settle-form label {
+.settle-meta {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 12px;
+}
+
+.settle-meta .num {
+    color: var(--ink-3);
+    font-size: 11px;
+}
+
+.preview-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+}
+
+.preview-row span {
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.preview-row strong {
+    display: block;
+    margin-top: 4px;
+    color: var(--ink);
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+.settle-row-commission {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-top: 14px;
+    border-top: 1px dashed var(--line-strong);
+}
+
+.diff-list {
+    display: grid;
+    gap: 6px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.diff-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink-2);
+    font-size: 11px;
+}
+
+.diff-list li .num {
     color: var(--ink-3);
     font-size: 10px;
 }
 
-.settle-form select,
-.settle-form input {
-    height: 34px;
-    padding: 0 8px;
-    border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    font-family: inherit;
-    font-size: 12px;
+.settle-locked {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    background: rgba(35, 122, 93, 0.08);
+    color: var(--green);
+    font-size: 11px;
 }
 
-.settle-form button {
-    grid-column: 1 / -1;
-    min-height: 34px;
+.reconcile-form {
+    align-items: flex-end;
+}
+
+.reconcile-field {
+    min-width: 190px;
+}
+
+.reconcile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.module-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-3);
+    font-size: 11px;
+}
+
+.module-foot code,
+.form-foot code {
+    color: var(--ink-3);
+    font-size: 10px;
+    letter-spacing: 0.02em;
 }
 
 .voucher-form {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface-2);
 }
 
 .voucher-form label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    color: var(--ink-3);
-    font-size: 10px;
+    min-width: 0;
 }
 
-.voucher-form label.full {
+.voucher-form .full {
     grid-column: 1 / -1;
 }
 
-.voucher-form select,
-.voucher-form input {
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    font-family: inherit;
-    font-size: 12px;
+.voucher-form .btn {
+    align-self: end;
+    justify-self: start;
 }
 
-.voucher-form button {
-    grid-column: 1 / -1;
-    min-height: 34px;
-}
-
-.voucher-list {
-    margin-top: 12px;
-    border-top: 1px solid var(--line-strong);
+.voucher-list,
+.merchant-list {
+    margin-top: 16px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
 }
 
 .voucher-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.3fr) auto;
+    grid-template-columns: minmax(200px, 2fr) 150px 180px minmax(140px, 1fr);
     align-items: center;
-    gap: 8px;
-    padding: 8px 0;
+    gap: 12px;
+    min-width: 760px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--line);
     color: var(--ink-2);
-    font-size: 10px;
+    font-family: var(--font-body);
+    font-size: 12px;
 }
 
-.voucher-head {
+.voucher-row:last-child {
+    border-bottom: 0;
+}
+
+.voucher-row.voucher-head {
+    background: var(--surface-2);
     color: var(--ink-3);
-    letter-spacing: 0.04em;
+    font-size: 11px;
 }
 
-.voucher-empty {
+.voucher-row.voucher-empty {
     display: block;
-    min-height: 48px;
+    padding: 22px;
     color: var(--ink-3);
-    line-height: 48px;
+    text-align: center;
 }
 
 .voucher-name {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
 }
 
 .voucher-name strong {
     overflow: hidden;
     color: var(--ink);
-    font-size: 11px;
+    font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .voucher-name small {
     color: var(--ink-3);
-    font-size: 9px;
+    font-size: 10px;
+    line-height: 1.55;
+}
+
+.voucher-row .num {
+    font-size: 11px;
 }
 
 .voucher-time {
-    line-height: 1.5;
+    color: var(--ink-3);
+    font-size: 10px;
+    line-height: 1.65;
 }
 
 .voucher-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    justify-content: flex-end;
-}
-
-.merchant-list {
-    margin-top: 12px;
-    border-top: 1px solid var(--line-strong);
 }
 
 .merchant-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, 1fr) 56px auto;
-    gap: 8px;
+    grid-template-columns: minmax(180px, 1.6fr) minmax(120px, 1.1fr) 160px 86px minmax(180px, 1.5fr);
     align-items: center;
-    padding: 8px 0;
+    gap: 12px;
+    min-width: 980px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--line);
     color: var(--ink-2);
-    font-size: 10px;
+    font-size: 12px;
 }
 
-.merchant-head {
+.merchant-row:last-child {
+    border-bottom: 0;
+}
+
+.merchant-row.merchant-head {
+    background: var(--surface-2);
     color: var(--ink-3);
-    letter-spacing: 0.04em;
-}
-
-.merchant-empty {
-    display: block;
-    min-height: 48px;
-    color: var(--ink-3);
-    line-height: 48px;
-}
-
-.merchant-row select {
-    width: 100%;
-    height: 30px;
-    padding: 0 6px;
-    border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    font-family: inherit;
     font-size: 11px;
 }
 
-.merchant-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+.merchant-row.merchant-empty {
+    display: block;
+    padding: 22px;
+    color: var(--ink-3);
+    text-align: center;
+}
+
+.merchant-row select,
+.merchant-row input {
+    width: 100%;
+    height: 32px;
+}
+
+.merchant-row .voucher-name {
+    min-width: 0;
 }
 
 .merchant-rate {
     display: flex;
-    gap: 6px;
     align-items: center;
+    gap: 6px;
 }
 
 .merchant-rate input {
-    width: 72px;
-    height: 30px;
-    padding: 0 6px;
-    border: 1px solid var(--line-strong);
-    border-radius: 0;
-    background: transparent;
+    width: 82px;
+    flex: 0 0 auto;
 }
 
-.reconcile-form {
-    grid-template-columns: 1fr;
-}
-
-.reconcile-actions {
+.merchant-actions {
     display: flex;
-    gap: 8px;
-}
-
-.reconcile-actions .btn {
-    flex: 1;
-    min-height: 32px;
-}
-
-.diff-list {
-    margin: 8px 0 0;
-    padding: 0;
-    list-style: none;
-    border-top: 1px solid var(--line);
-}
-
-.diff-list li {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--line);
-    color: var(--ink-2);
-    font-size: 10px;
-}
-
-.diff-list .num {
-    overflow: hidden;
-    color: var(--ink-3);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.settle-error {
-    margin-top: 12px;
-    padding: 8px 10px;
-    border-left: 3px solid var(--stamp);
-    background: rgba(192, 57, 43, 0.07);
-    color: var(--stamp);
-    font-size: 11px;
-    line-height: 1.6;
-}
-
-.settle-hint {
-    margin-top: 12px;
-    padding: 8px 10px;
-    border-left: 2px solid var(--line-strong);
-    color: var(--ink-3);
-    font-size: 11px;
-    line-height: 1.6;
-}
-
-.settle-result {
-    margin-top: 12px;
-    border-top: 1px solid var(--line-strong);
-}
-
-.settle-meta {
-    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    padding: 8px 0;
-    color: var(--ink-2);
-    font-size: 11px;
+    gap: 6px;
 }
 
-.settle-meta .stamp {
-    margin-left: auto;
+.merchant-actions input {
+    width: 120px;
 }
 
-.settle-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+.merchant-hint {
     color: var(--ink-3);
-    line-height: 1.5;
-}
-
-.settle-row-commission {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-top: 6px;
-}
-
-.settle-row strong {
-    color: var(--ink);
     font-size: 12px;
-    font-weight: 600;
 }
 
-.settle-locked {
-    color: var(--ink-3);
-    font-family: var(--font-num);
-    font-size: 10px;
-    letter-spacing: 0.06em;
-}
-
-.btn-small {
-    min-height: 30px;
-    padding: 0 12px;
-    font-size: 11px;
-}
-
-.ledger-preview {
-    margin-top: 8px;
-    border-top: 1px solid var(--line-strong);
-}
-
-.preview-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 10px;
-}
-
-.preview-head {
-    color: var(--ink-3);
-    letter-spacing: 0.04em;
-}
-
-.preview-empty {
-    grid-template-columns: 28px 1fr;
-    align-items: center;
-    min-height: 62px;
-    color: var(--ink-3);
-}
-
-.preview-empty .num {
-    font-size: 22px;
-    line-height: 1;
-    color: var(--line-strong);
-}
-
-.module-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: auto;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-}
-
-.module-foot code {
-    overflow: hidden;
-    color: var(--ink-3);
-    font-family: var(--font-num);
-    font-size: 9px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.text-link {
+    border: 0;
+    background: transparent;
+    color: var(--cobalt);
+    cursor: pointer;
+    font-size: 12px;
 }
 
 .text-link:disabled {
     color: var(--ink-3);
-    text-decoration: none;
-    cursor: not-allowed;
+    cursor: default;
 }
 
 .admin-foot {
     display: flex;
     justify-content: space-between;
-    gap: 24px;
-    margin-top: 36px;
-    padding-top: 14px;
+    gap: 12px;
+    margin-top: 24px;
+    padding-top: 16px;
     border-top: 1px solid var(--line);
     color: var(--ink-3);
+    font-size: 11px;
+}
+
+.admin-foot .num {
     font-size: 10px;
-    letter-spacing: 0.04em;
 }
 
-.admin-foot p {
-    max-width: 62ch;
-    line-height: 1.7;
-}
-
-@media (max-width: 1080px) {
-    .admin-grid {
-        grid-template-columns: 1fr 1fr;
-    }
-}
-
-@media (max-width: 760px) {
+@media (max-width: 900px) {
     .admin-head {
         flex-direction: column;
-        gap: 18px;
+        align-items: flex-start;
     }
 
     .admin-badge {
         align-items: flex-start;
-        flex-direction: row;
     }
 
-    .admin-grid {
+    .ledger-module {
+        padding: 18px;
+    }
+
+    .settle-form label,
+    .reconcile-field {
+        min-width: 0;
+        flex: 1 1 150px;
+    }
+
+    .preview-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .settle-row-commission {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .voucher-form {
         grid-template-columns: 1fr;
+        padding: 14px;
     }
 
-    .admin-foot {
-        flex-direction: column;
-        gap: 8px;
+    .module-title h2 {
+        font-size: 19px;
     }
 }
 </style>
